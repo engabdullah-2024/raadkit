@@ -37392,13 +37392,13 @@ async function runScript(projectDir2, script, category) {
   const start = Date.now();
   let output2 = "";
   const exitCode = await new Promise((done, fail) => {
-    const child = spawn(manager, ["run", script], {
+    const options = {
       cwd: projectDir2,
-      shell: process.platform === "win32",
       windowsHide: true,
       stdio: ["ignore", "pipe", "pipe"],
       timeout: LIMIT_MS
-    });
+    };
+    const child = process.platform === "win32" ? spawn(command, { ...options, shell: true }) : spawn(manager, ["run", script], options);
     const add = (chunk) => {
       output2 = (output2 + chunk.toString()).slice(-2e4);
     };

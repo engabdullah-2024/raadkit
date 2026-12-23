@@ -14,13 +14,12 @@ const quote = (arg: string) =>
 
 /** Runs the official claude command. RaadKit never edits Claude Code settings itself. */
 export function claude(args: string[]): { ok: boolean; out: string } {
-  const windows = process.platform === 'win32';
-  const r = spawnSync(program(), windows ? args.map(quote) : args, {
-    encoding: 'utf8',
-    shell: windows,
-    windowsHide: true,
-    timeout: 180_000,
-  });
+  const options = { encoding: 'utf8', windowsHide: true, timeout: 180_000 } as const;
+  // On Windows, claude can be a .cmd file, which needs a shell and one quoted command line.
+  const r =
+    process.platform === 'win32'
+      ? spawnSync([program(), ...args].map(quote).join(' '), { ...options, shell: true })
+      : spawnSync(program(), args, options);
   return { ok: r.status === 0, out: `${r.stdout ?? ''}${r.stderr ?? ''}`.trim() };
 }
 

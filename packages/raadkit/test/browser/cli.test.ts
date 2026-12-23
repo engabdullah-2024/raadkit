@@ -28,8 +28,9 @@ function fakeClaude(installed: boolean) {
     `import{appendFileSync}from'node:fs';const a=process.argv.slice(2);appendFileSync(${JSON.stringify(log)},a.join(' ')+'\\n');
 if(a[0]==='--version')console.log('2.1.357 (Claude Code)');if(a.join(' ')==='plugin list --json')console.log(JSON.stringify(${installed}?[{id:'raadkit@raadkit-marketplace',version:'0.1.0',enabled:true}]:[]));`,
   );
+  // cmd.exe reads batch files in an old code page, so the path must not be written into the file.
   if (process.platform === 'win32')
-    writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
+    writeFileSync(join(dir, 'claude.cmd'), `@"${process.execPath}" "%~dp0fake.mjs" %*\r\n`);
   else {
     writeFileSync(join(dir, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${js}" "$@"\n`);
     chmodSync(join(dir, 'claude'), 0o755);

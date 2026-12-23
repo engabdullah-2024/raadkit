@@ -1,5 +1,6 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, symlinkSync, writeFileSync } from 'node:fs';
+import { symlinkSync, writeFileSync } from 'node:fs';
+import { cp } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { Client } from '@modelcontextprotocol/client';
 import { StdioClientTransport } from '@modelcontextprotocol/client/stdio';
@@ -9,17 +10,18 @@ import { orderScenario, tempDir, tempRepo } from '../helpers.js';
 
 const root = resolve(import.meta.dirname, '../../../..');
 /** A copy outside the repository, as in Claude Code's cache, with or without its installed dependency. */
-function pluginCopy(withDependency: boolean): string {
+async function pluginCopy(withDependency: boolean): Promise<string> {
   const dir = join(tempDir(), 'raadkit');
-  cpSync(join(root, 'plugins/raadkit'), dir, { recursive: true });
+  // Not cpSync: on Windows with Node 22 it fails when the path has non-ASCII letters.
+  await cp(join(root, 'plugins/raadkit'), dir, { recursive: true });
   if (withDependency)
     symlinkSync(join(root, 'packages/raadkit/node_modules'), join(dir, 'node_modules'), 'junction');
   return join(dir, 'dist/server.mjs');
 }
 let SERVER = '';
-beforeAll(() => {
+beforeAll(async () => {
   execFileSync(process.execPath, [join(root, 'scripts/build.mjs')], { cwd: root });
-  SERVER = pluginCopy(true);
+  SERVER = await pluginCopy(true);
 });
 
 async function connect(mode: 'legacy' | { pin: string }, cwd = tempRepo(), server = SERVER) {
@@ -57,7 +59,7 @@ describe.each([
 });
 
 it('still starts, and explains the fix, when the dependency install failed', async () => {
-  const { client, call } = await connect('legacy', undefined, pluginCopy(false));
+  const { client, call } = await connect('legacy', undefined, await pluginCopy(false));
   expect((await call('raadkit_check', {})).text).toMatch(/DEPENDENCY_MISSING[\s\S]*Fix:/);
   await client.close();
 });

@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { spawn, type SpawnOptionsWithStdioTuple } from 'node:child_process';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { RaadError } from '../errors.js';
@@ -59,13 +59,16 @@ export async function runScript(
   let output = '';
   const exitCode = await new Promise<number | null>((done, fail) => {
     // Windows package managers are .cmd files, which need a shell. The script name is checked above.
-    const child = spawn(manager, ['run', script], {
+    const options: SpawnOptionsWithStdioTuple<'ignore', 'pipe', 'pipe'> = {
       cwd: projectDir,
-      shell: process.platform === 'win32',
       windowsHide: true,
       stdio: ['ignore', 'pipe', 'pipe'],
       timeout: LIMIT_MS,
-    });
+    };
+    const child =
+      process.platform === 'win32'
+        ? spawn(command, { ...options, shell: true })
+        : spawn(manager, ['run', script], options);
     const add = (chunk: Buffer) => {
       output = (output + chunk.toString()).slice(-20_000);
     };
