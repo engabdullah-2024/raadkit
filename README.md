@@ -4,12 +4,15 @@
 
 <p align="center">
 <a href="https://www.npmjs.com/package/raadkit"><img src="https://img.shields.io/npm/v/raadkit?label=npm&color=0A0A0B" alt="npm version"></a>
-<a href="https://www.npmjs.com/package/raadkit"><img src="https://img.shields.io/npm/dm/raadkit?label=downloads&color=0A0A0B" alt="npm downloads per month"></a>
 <a href="https://github.com/engabdullah-2024/raadkit/actions/workflows/ci.yml"><img src="https://github.com/engabdullah-2024/raadkit/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
 <a href="LICENSE"><img src="https://img.shields.io/npm/l/raadkit?label=license&color=0A0A0B" alt="Apache-2.0 license"></a>
 <a href="https://socket.dev/npm/package/raadkit"><img src="https://badge.socket.dev/npm/package/raadkit/0.1.0" alt="Socket score for version 0.1.0"></a>
 <a href="https://github.com/engabdullah-2024/raadkit/actions"><img src="https://img.shields.io/badge/tested%20on-Windows%20%7C%20macOS%20%7C%20Linux-0A0A0B" alt="Tested on Windows, macOS and Linux"></a>
 </p>
+
+<!-- Add this badge above once npm has download numbers for raadkit:
+<a href="https://www.npmjs.com/package/raadkit"><img src="https://img.shields.io/npm/dm/raadkit?label=downloads&color=0A0A0B" alt="npm downloads per month"></a>
+-->
 
 **Trace the cause. Test the consequences.**
 
