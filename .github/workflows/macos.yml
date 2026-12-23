@@ -1,0 +1,20 @@
+name: macOS
+# Separate from CI: GitHub cancels these jobs when it has no free Mac runner.
+# Runs every week, and by hand before each release: Actions > macOS > Run workflow.
+on:
+  workflow_dispatch:
+  schedule: [{ cron: '41 3 * * 2' }]
+permissions: { contents: read }
+jobs:
+  test:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: pnpm }
+      - run: pnpm install --frozen-lockfile
+      - run: npm install -g @anthropic-ai/claude-code
+      - run: pnpm check:bundle
+      - run: pnpm test
+      - run: pnpm test:install

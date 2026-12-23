@@ -15,7 +15,7 @@ Publishing needs the owner's explicit approval each time.
 - [ ] Version matches in `packages/raadkit/package.json`, `plugins/raadkit/package.json` and `plugin.json`
 - [ ] Changelog has the date and all changes
 - [ ] `pnpm run ci` and `pnpm test:install` pass
-- [ ] CI is green on Windows, macOS and Linux
+- [ ] CI is green (Windows and Linux), and the macOS workflow was run by hand and passed
 - [ ] `npm pack --dry-run` in `packages/raadkit` lists only expected files
 - [ ] Evaluation results are published, or the README says they are missing
 - [ ] README commands and output were run again

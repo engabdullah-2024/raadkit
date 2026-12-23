@@ -19,7 +19,7 @@
 | Documentation matches behavior | PASS | README output copied from a real run |
 | Release artifacts are validated | PASS | Packed npm file installed and run. Manifest passes strict and directory checks. |
 | Windows | PASS | All tests pass in CI on Node 22, 24 and 26. The owner also found and fixed a real duplicate-save defect with it. |
-| macOS | PASS | All tests passed in CI on Node 22, 24 and 26 for commit dcf2ae0. Later runs use Node 24 only. |
+| macOS | PASS | All tests passed in CI on Node 22, 24 and 26 for commit dcf2ae0. macOS now runs weekly and before releases, on Node 24. |
 | Skills improve Claude's results | UNVERIFIED | 12 evaluation cases written, none run |
 
 ## Measured
