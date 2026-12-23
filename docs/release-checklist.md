@@ -8,7 +8,7 @@ Publishing needs the owner's explicit approval each time.
 - [ ] Turn on private vulnerability reporting
 - [ ] Create a GitHub environment named `npm` with yourself as required reviewer
 - [ ] Turn on two-factor authentication for npm
-- [ ] Publish 0.1.0 from your own computer with `npm publish --provenance=false` in `packages/raadkit`, then set up trusted publishing on npm for `release.yml`
+- [ ] Publish 0.1.0 from your own computer with `npm publish` in `packages/raadkit`. This first version has no provenance, then set up trusted publishing on npm for `release.yml`, which adds provenance to later versions
 
 ## Every release
 

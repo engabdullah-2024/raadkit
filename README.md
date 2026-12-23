@@ -19,7 +19,7 @@ persisted-key    PASS (1)          PASS (1)          PASS (1)          PASS (1)
 
 In every failing case above, the customer saw "Order confirmed". Two common fixes, disabling the button and keeping a key in memory, still allow duplicates.
 
-> **Status:** 0.1.0, an early release. It has been used on Linux and Windows. macOS is untested. The `npx raadkit` commands work once the npm package is published. Until then, use the plugin or [run from source](#run-from-source).
+> **Status:** 0.1.0, an early release. The automated tests pass on Windows, macOS and Linux. The `npx raadkit` commands work once the npm package is published. Until then, use the plugin or [run from source](#run-from-source).
 
 ## Install
 

@@ -20,7 +20,7 @@ jobs:
         env: { VERSION: '${{ inputs.version }}' }
         run: test "$(node -p "require('./packages/raadkit/package.json').version")" = "$VERSION"
       - run: npm install -g npm@latest
-      - run: npm publish
+      - run: npm publish --provenance # only possible here: GitHub signs where the package was built
         working-directory: packages/raadkit
       - name: GitHub release
         env: { VERSION: '${{ inputs.version }}', GH_TOKEN: '${{ github.token }}' }

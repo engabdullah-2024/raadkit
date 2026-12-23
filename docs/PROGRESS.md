@@ -18,8 +18,8 @@
 | Automated tests pass | PASS | 113 tests on Node 22. The demo also ran on Node 24 and 26. |
 | Documentation matches behavior | PASS | README output copied from a real run |
 | Release artifacts are validated | PASS | Packed npm file installed and run. Manifest passes strict and directory checks. |
-| Windows | PARTIAL | The owner installed the plugin, found a duplicate-save defect in a small app, and verified the fix in all four scenarios. The automated tests have not run there. |
-| macOS | UNVERIFIED | CI is configured but has never run |
+| Windows | PASS | All tests pass in CI on Node 22, 24 and 26. The owner also found and fixed a real duplicate-save defect with it. |
+| macOS | PASS | All tests passed in CI on Node 22, 24 and 26 for commit dcf2ae0. Later runs use Node 24 only. |
 | Skills improve Claude's results | UNVERIFIED | 12 evaluation cases written, none run |
 
 ## Measured

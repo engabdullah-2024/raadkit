@@ -29,12 +29,14 @@
     "LICENSE",
     "THIRD_PARTY_NOTICES.md"
   ],
+  "scripts": {
+    "prepublishOnly": "node ../../scripts/build.mjs"
+  },
   "engines": {
     "node": ">=22.13"
   },
   "publishConfig": {
-    "access": "public",
-    "provenance": true
+    "access": "public"
   },
   "dependencies": {
     "playwright-core": "1.66.1"
