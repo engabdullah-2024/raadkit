@@ -6,6 +6,8 @@
 
 RaadKit is a Claude Code plugin that finds out what your web app really **stores** when a response is lost, a user retries, or a form is submitted twice.
 
+[Website](https://raadkit.engabdalla.dev) | [Docs](https://raadkit.engabdalla.dev/docs) | [First real bug it found](https://raadkit.engabdalla.dev/results)
+
 ```text
 $ pnpm demo
 Stored orders after one checkout. The correct answer is always 1.
