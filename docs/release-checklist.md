@@ -20,5 +20,6 @@ Publishing needs the owner's explicit approval each time.
 - [ ] `npm pack --dry-run` in `packages/raadkit` lists only expected files
 - [ ] Evaluation results are published, or the README says they are missing
 - [ ] README commands and output were run again
+- [ ] After publishing: the Socket badge and scores in the README and on the website match the new version
 - [ ] After the push: `RAADKIT_MARKETPLACE=engabdullah-2024/raadkit pnpm test:install` passes
 - [ ] Owner approves publishing
