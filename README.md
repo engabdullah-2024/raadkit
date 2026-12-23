@@ -6,7 +6,7 @@
 
 RaadKit is a Claude Code plugin that finds out what your web app really **stores** when a response is lost, a user retries, or a form is submitted twice.
 
-[Website](https://raadkit.engabdalla.dev) | [Docs](https://raadkit.engabdalla.dev/docs) | [First real bug it found](https://raadkit.engabdalla.dev/results)
+[Website](https://raadkit.engabdalla.dev) | [npm](https://www.npmjs.com/package/raadkit) | [Docs](https://raadkit.engabdalla.dev/docs) | [First real bug it found](https://raadkit.engabdalla.dev/results)
 
 ```text
 $ pnpm demo
@@ -21,18 +21,30 @@ persisted-key    PASS (1)          PASS (1)          PASS (1)          PASS (1)
 
 In every failing case above, the customer saw "Order confirmed". Two common fixes, disabling the button and keeping a key in memory, still allow duplicates.
 
-> **Status:** 0.1.0, an early release. The automated tests pass on Windows, macOS and Linux. The `npx raadkit` commands work once the npm package is published. Until then, use the plugin or [run from source](#run-from-source).
+> **Status:** 0.1.0, an early release. The automated tests pass on Windows, macOS and Linux.
 
 ## Install
 
-You need [Claude Code](https://code.claude.com/docs), Node.js 22.13 or later, and Chrome or Edge.
+You need [Claude Code](https://code.claude.com/docs), Node.js 22.13 or later, and Chrome or Edge. In your terminal, run:
+
+```bash
+npx raadkit setup
+```
+
+It backs up your Claude Code settings, then installs the plugin. To stay inside Claude Code, these two lines install the same thing:
 
 ```text
 /plugin marketplace add engabdullah-2024/raadkit
 /plugin install raadkit@raadkit-marketplace
 ```
 
-After the npm release, `npx raadkit setup` will do the same from a terminal and back up your settings first. See [installing, updating and removing](docs/install.md).
+Start a new Claude Code session, then type `/mcp`. raadkit should be connected. See [installing, updating and removing](docs/install.md).
+
+To see the bug first, without installing anything into Claude Code:
+
+```bash
+npx raadkit demo
+```
 
 ## Use
 
@@ -59,7 +71,7 @@ Claude reads your code, asks you to confirm test data, writes a scenario and run
 
 ## In CI
 
-Each run saves a reusable `scenario.json`. After the npm release:
+Each run saves a reusable `scenario.json`. Run it again without Claude:
 
 ```bash
 npx raadkit run checkout.json --scenario all --confirm-test-data
