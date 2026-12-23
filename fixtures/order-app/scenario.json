@@ -1,0 +1,10 @@
+{
+  "scenario": "lost-response",
+  "target": "http://127.0.0.1:4310/",
+  "prepare": [{ "fill": "#email", "value": "raad-{{run}}@example.test" }],
+  "submit": "#submit",
+  "request": { "method": "POST", "path": "/api/orders" },
+  "settled": { "success": "#done", "error": "#error" },
+  "probe": { "get": "/api/orders?email=raad-{{run}}@example.test", "count": "$.orders" },
+  "expect": { "delta": 1 }
+}

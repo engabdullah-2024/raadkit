@@ -1,0 +1,93 @@
+<p align="center"><img src="plugins/raadkit/.claude-plugin/icon.png" width="96" alt="RaadKit logo: a trail leading to a ring"></p>
+
+# RaadKit
+
+**Trace the cause. Test the consequences.**
+
+RaadKit is a Claude Code plugin that finds out what your web app really **stores** when a response is lost, a user retries, or a form is submitted twice.
+
+```text
+$ pnpm demo
+Stored orders after one checkout. The correct answer is always 1.
+
+version          lost-response     lost-request      double-submit     reload-and-retry
+unprotected      FAIL (2)          PASS (1)          FAIL (2)          FAIL (2)
+disabled-button  FAIL (2)          PASS (1)          PASS (1)          FAIL (2)
+memory-key       PASS (1)          PASS (1)          PASS (1)          FAIL (2)
+persisted-key    PASS (1)          PASS (1)          PASS (1)          PASS (1)
+```
+
+In every failing case above, the customer saw "Order confirmed". Two common fixes, disabling the button and keeping a key in memory, still allow duplicates.
+
+> **Status:** 0.1.0, an early release. It has been used on Linux and Windows. macOS is untested. The `npx raadkit` commands work once the npm package is published. Until then, use the plugin or [run from source](#run-from-source).
+
+## Install
+
+You need [Claude Code](https://code.claude.com/docs), Node.js 22.13 or later, and Chrome or Edge.
+
+```text
+/plugin marketplace add engabdullah-2024/raadkit
+/plugin install raadkit@raadkit-marketplace
+```
+
+After the npm release, `npx raadkit setup` will do the same from a terminal and back up your settings first. See [installing, updating and removing](docs/install.md).
+
+## Use
+
+Start your app locally with test data, then ask in your own words or use a command.
+
+| Command | Question it answers |
+| --- | --- |
+| `/raadkit:simulate` | What happens when the network or the user misbehaves? |
+| `/raadkit:why` | What causes it? Runs that differ in one thing are compared. |
+| `/raadkit:prove` | Which requirements are proven, failed or not verified? |
+
+```text
+> Could my checkout charge someone twice? It runs on localhost:3000.
+```
+
+Claude reads your code, asks you to confirm test data, writes a scenario and runs it in a real browser. Reports are saved in `.raadkit/`, which Git ignores.
+
+## Why trust the result
+
+- **Your real server handles the write.** RaadKit drops the response on the way back, then counts what was stored.
+- **A control run comes first.** If the normal flow is broken, the result is BLOCKED, not FAIL.
+- **The model cannot award a PASS.** Code rejects any verdict that does not cite evidence collected by the tool, for the current version of your code.
+- **A build never proves behavior.** Build and test results support only claims about building and testing.
+
+## In CI
+
+Each run saves a reusable `scenario.json`. After the npm release:
+
+```bash
+npx raadkit run checkout.json --scenario all --confirm-test-data
+```
+
+Exit codes: `0` pass, `1` fail, `2` could not decide. See the [scenario format](docs/scenarios.md).
+
+## Limitations
+
+- **Loopback only.** Staging and production are refused, with no override.
+- **RaadKit cannot tell what your local app is connected to.** If it uses a production database or a live payment provider, a run creates real records there.
+- Your app needs a GET endpoint that returns the stored records.
+- Forms must submit with `fetch` or XHR, not a full page load.
+- Simultaneous requests from several users are not tested yet.
+- RaadKit has no server or telemetry. Summaries that Claude reads do go to your model provider, like the rest of your conversation.
+- Whether RaadKit improves Claude's answers has **not been measured yet**. See [evaluation](docs/evaluation.md).
+
+## Run from source
+
+```bash
+pnpm install
+pnpm build
+pnpm demo
+claude --plugin-dir ./plugins/raadkit
+```
+
+For the last command, run `npm install` inside `plugins/raadkit` first.
+
+## Name
+
+*Raad* is Somali for a trace, trail or footprint. RaadKit is not related to Cisco RADKit or to other projects with similar names.
+
+Created by [Eng Abdalla Ali](https://github.com/engabdullah-2024). [Apache-2.0](LICENSE). [Contributing](CONTRIBUTING.md). [Security](SECURITY.md).

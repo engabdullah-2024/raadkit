@@ -1,0 +1,23 @@
+# Release checklist
+
+Publishing needs the owner's explicit approval each time.
+
+## Once
+
+- [ ] Create the public repository `engabdullah-2024/raadkit`
+- [ ] Turn on private vulnerability reporting
+- [ ] Create a GitHub environment named `npm` with yourself as required reviewer
+- [ ] Turn on two-factor authentication for npm
+- [ ] Publish 0.1.0 from your own computer with `npm publish --provenance=false` in `packages/raadkit`, then set up trusted publishing on npm for `release.yml`
+
+## Every release
+
+- [ ] Version matches in `packages/raadkit/package.json`, `plugins/raadkit/package.json` and `plugin.json`
+- [ ] Changelog has the date and all changes
+- [ ] `pnpm run ci` and `pnpm test:install` pass
+- [ ] CI is green on Windows, macOS and Linux
+- [ ] `npm pack --dry-run` in `packages/raadkit` lists only expected files
+- [ ] Evaluation results are published, or the README says they are missing
+- [ ] README commands and output were run again
+- [ ] After the push: `RAADKIT_MARKETPLACE=engabdullah-2024/raadkit pnpm test:install` passes
+- [ ] Owner approves publishing

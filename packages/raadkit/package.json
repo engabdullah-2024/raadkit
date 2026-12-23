@@ -1,0 +1,49 @@
+{
+  "name": "raadkit",
+  "version": "0.1.0",
+  "description": "Test what your web app really stores when the network, the browser or the user misbehaves.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "author": "Eng Abdalla Ali",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/engabdullah-2024/raadkit.git",
+    "directory": "packages/raadkit"
+  },
+  "homepage": "https://github.com/engabdullah-2024/raadkit#readme",
+  "bugs": "https://github.com/engabdullah-2024/raadkit/issues",
+  "keywords": [
+    "claude-code",
+    "reliability",
+    "idempotency",
+    "fault-injection",
+    "testing",
+    "playwright"
+  ],
+  "bin": {
+    "raadkit": "dist/cli.mjs"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "engines": {
+    "node": ">=22.13"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  },
+  "devDependencies": {
+    "@modelcontextprotocol/client": "2.6.0",
+    "@modelcontextprotocol/server": "2.6.0",
+    "commander": "15.1.0",
+    "vitest": "5.1.2",
+    "zod": "4.6.7"
+  }
+}

@@ -1,0 +1,9 @@
+{
+  "name": "raadkit-plugin-runtime",
+  "version": "0.1.0",
+  "private": true,
+  "license": "Apache-2.0",
+  "dependencies": {
+    "playwright-core": "1.66.1"
+  }
+}

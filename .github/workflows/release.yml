@@ -1,0 +1,27 @@
+name: Release
+# Manual only. The "npm" environment must require a reviewer, so every publish needs approval.
+on:
+  workflow_dispatch:
+    inputs:
+      version: { description: 'Version in package.json, for example 0.1.0', required: true }
+permissions: { contents: write, id-token: write }
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    environment: npm
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, registry-url: 'https://registry.npmjs.org' }
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm run ci
+      - name: Version must match
+        env: { VERSION: '${{ inputs.version }}' }
+        run: test "$(node -p "require('./packages/raadkit/package.json').version")" = "$VERSION"
+      - run: npm install -g npm@latest
+      - run: npm publish
+        working-directory: packages/raadkit
+      - name: GitHub release
+        env: { VERSION: '${{ inputs.version }}', GH_TOKEN: '${{ github.token }}' }
+        run: gh release create "v$VERSION" --title "v$VERSION" --notes-file CHANGELOG.md

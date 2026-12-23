@@ -1,0 +1,12 @@
+{
+  "name": "raadkit",
+  "displayName": "RaadKit",
+  "version": "0.1.0",
+  "description": "Test what your local web app really stores when a response is lost, a user retries, or a form is submitted twice. Every verdict cites collected evidence.",
+  "author": { "name": "Eng Abdalla Ali", "url": "https://github.com/engabdullah-2024" },
+  "homepage": "https://github.com/engabdullah-2024/raadkit",
+  "repository": "https://github.com/engabdullah-2024/raadkit",
+  "license": "Apache-2.0",
+  "keywords": ["reliability", "debugging", "verification", "fault-injection", "idempotency"],
+  "icon": "./.claude-plugin/icon.png"
+}
