@@ -36858,18 +36858,32 @@ import { join, resolve } from "node:path";
 import { promisify } from "node:util";
 var run = promisify(execFile);
 async function codeState(dir) {
-  const git = async (args, env = {}) => (await run("git", args, {
-    cwd: dir,
-    env: { ...process.env, ...env },
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await readState(dir, await git(dir, ["rev-parse", "--show-toplevel"]));
+    } catch (error62) {
+      const { code: code2, stderr } = error62;
+      if (code2 === "ENOENT" || /not a git repository/i.test(stderr ?? "")) break;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 200));
+    }
+  }
+  return { commit: null, tree: null };
+}
+async function git(cwd, args, env = {}) {
+  const options = {
+    cwd,
+    env: { ...process.env, LC_ALL: "C", ...env },
     timeout: 3e4,
     maxBuffer: 1 << 26,
     windowsHide: true
-  })).stdout.trim();
+  };
+  return (await run("git", args, options)).stdout.trim();
+}
+async function readState(dir, top) {
   const temp = mkdtempSync(join(tmpdir(), "raadkit-index-"));
   try {
-    const top = await git(["rev-parse", "--show-toplevel"]);
-    const objects = resolve(dir, await git(["rev-parse", "--git-path", "objects"]));
-    const index = resolve(dir, await git(["rev-parse", "--git-path", "index"]));
+    const objects = resolve(dir, await git(dir, ["rev-parse", "--git-path", "objects"]));
+    const index = resolve(dir, await git(dir, ["rev-parse", "--git-path", "index"]));
     if (existsSync(index)) copyFileSync(index, join(temp, "index"));
     mkdirSync(join(temp, "objects"));
     const env = {
@@ -36877,14 +36891,15 @@ async function codeState(dir) {
       GIT_OBJECT_DIRECTORY: join(temp, "objects"),
       GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects)
     };
-    await git(["-C", top, "add", "-A", "--", ".", ":(exclude,glob)**/.raadkit/**"], env);
-    const tree = await git(["write-tree"], env);
-    const commit = await git(["rev-parse", "--verify", "-q", "HEAD"]).catch(() => null);
+    await git(top, ["add", "-A", "--", ".", ":(exclude,glob)**/.raadkit/**"], env);
+    const tree = await git(top, ["write-tree"], env);
+    const commit = await git(dir, ["rev-parse", "--verify", "-q", "HEAD"]).catch(() => null);
     return { commit, tree };
-  } catch {
-    return { commit: null, tree: null };
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    try {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+    }
   }
 }
 
@@ -37498,6 +37513,11 @@ function judgeRequirement(status, category, evidence, current, notes) {
     throw reject(
       `${wrong.id} is ${wrong.category} evidence and cannot support a ${category} claim.`,
       "A build or test result says nothing about runtime behavior. Collect matching evidence or change the claim."
+    );
+  if (evidence.some((e) => e.code.tree === null !== (current.tree === null)))
+    throw reject(
+      "RaadKit could not read the code version from git, so it cannot tell whether this evidence is current.",
+      'Check that "git status" works in this project, then run the evidence again.'
     );
   if (evidence.some((e) => !sameCode(e.code, current)))
     throw reject(

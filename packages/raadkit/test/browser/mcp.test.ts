@@ -114,20 +114,20 @@ describe('investigation through MCP', () => {
       (await s.call('raadkit_record', { type: 'requirement', claim, status: 'PASS', evidence: [fail] }))
         .error,
     ).toBe(true);
-    expect(
-      (await s.call('raadkit_record', { type: 'requirement', claim, status: 'FAIL', evidence: [fail] }))
-        .error,
-    ).toBe(false);
-    expect(
-      (
-        await s.call('raadkit_record', {
-          type: 'hypothesis',
-          claim: 'Retry has no idempotency key',
-          status: 'supported',
-          evidence: [fail, pass],
-        })
-      ).error,
-    ).toBe(false);
+    const failed = await s.call('raadkit_record', {
+      type: 'requirement',
+      claim,
+      status: 'FAIL',
+      evidence: [fail],
+    });
+    expect(failed.error, failed.text).toBe(false);
+    const cause = await s.call('raadkit_record', {
+      type: 'hypothesis',
+      claim: 'Retry has no idempotency key',
+      status: 'supported',
+      evidence: [fail, pass],
+    });
+    expect(cause.error, cause.text).toBe(false);
     const report = await s.call('raadkit_report', {});
     expect(report.text).toMatch(/1 FAIL/);
     expect(id(report.text)).toMatch(/^rep_/);

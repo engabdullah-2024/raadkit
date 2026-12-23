@@ -89,6 +89,11 @@ function judgeRequirement(
       `${wrong.id} is ${wrong.category} evidence and cannot support a ${category} claim.`,
       'A build or test result says nothing about runtime behavior. Collect matching evidence or change the claim.',
     );
+  if (evidence.some((e) => (e.code.tree === null) !== (current.tree === null)))
+    throw reject(
+      'RaadKit could not read the code version from git, so it cannot tell whether this evidence is current.',
+      'Check that "git status" works in this project, then run the evidence again.',
+    );
   if (evidence.some((e) => !sameCode(e.code, current)))
     throw reject(
       'The cited evidence was collected from a different version of the code.',

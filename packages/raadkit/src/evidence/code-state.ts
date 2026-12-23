@@ -12,21 +12,36 @@ const run = promisify(execFile);
  * but not an edit. Works on a temporary index: the user's repository is not modified.
  */
 export async function codeState(dir: string): Promise<CodeState> {
-  const git = async (args: string[], env: NodeJS.ProcessEnv = {}) =>
-    (
-      await run('git', args, {
-        cwd: dir,
-        env: { ...process.env, ...env },
-        timeout: 30_000,
-        maxBuffer: 1 << 26,
-        windowsHide: true,
-      })
-    ).stdout.trim();
+  // Virus scanners and editors can lock files for a moment, mostly on Windows. A single failed
+  // command must not make good evidence look stale.
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      return await readState(dir, await git(dir, ['rev-parse', '--show-toplevel']));
+    } catch (error) {
+      const { code, stderr } = error as { code?: unknown; stderr?: string };
+      if (code === 'ENOENT' || /not a git repository/i.test(stderr ?? '')) break;
+      if (attempt < 3) await new Promise((r) => setTimeout(r, attempt * 200));
+    }
+  }
+  return { commit: null, tree: null };
+}
+
+async function git(cwd: string, args: string[], env: NodeJS.ProcessEnv = {}): Promise<string> {
+  const options = {
+    cwd,
+    env: { ...process.env, LC_ALL: 'C', ...env },
+    timeout: 30_000,
+    maxBuffer: 1 << 26,
+    windowsHide: true,
+  };
+  return (await run('git', args, options)).stdout.trim();
+}
+
+async function readState(dir: string, top: string): Promise<CodeState> {
   const temp = mkdtempSync(join(tmpdir(), 'raadkit-index-'));
   try {
-    const top = await git(['rev-parse', '--show-toplevel']);
-    const objects = resolve(dir, await git(['rev-parse', '--git-path', 'objects']));
-    const index = resolve(dir, await git(['rev-parse', '--git-path', 'index']));
+    const objects = resolve(dir, await git(dir, ['rev-parse', '--git-path', 'objects']));
+    const index = resolve(dir, await git(dir, ['rev-parse', '--git-path', 'index']));
     if (existsSync(index)) copyFileSync(index, join(temp, 'index'));
     mkdirSync(join(temp, 'objects'));
     const env = {
@@ -34,13 +49,15 @@ export async function codeState(dir: string): Promise<CodeState> {
       GIT_OBJECT_DIRECTORY: join(temp, 'objects'),
       GIT_ALTERNATE_OBJECT_DIRECTORIES: JSON.stringify(objects),
     };
-    await git(['-C', top, 'add', '-A', '--', '.', ':(exclude,glob)**/.raadkit/**'], env);
-    const tree = await git(['write-tree'], env);
-    const commit = await git(['rev-parse', '--verify', '-q', 'HEAD']).catch(() => null);
+    await git(top, ['add', '-A', '--', '.', ':(exclude,glob)**/.raadkit/**'], env);
+    const tree = await git(top, ['write-tree'], env);
+    const commit = await git(dir, ['rev-parse', '--verify', '-q', 'HEAD']).catch(() => null);
     return { commit, tree };
-  } catch {
-    return { commit: null, tree: null };
   } finally {
-    rmSync(temp, { recursive: true, force: true });
+    try {
+      rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+    } catch {
+      // A locked temporary file is not a reason to fail. The system cleans its temp folder.
+    }
   }
 }

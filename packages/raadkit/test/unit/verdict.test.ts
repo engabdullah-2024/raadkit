@@ -54,6 +54,8 @@ describe('verdict rules', () => {
     const none = { commit: null, tree: null };
     expect(judge(req(), [run({ code: none })], none).confidence).toBe('medium');
   });
+  it('says so when git could not be read, instead of blaming the code', () =>
+    rejects(req(), [run({ code: { commit: null, tree: null } })], /could not read the code version/));
   it('keeps evidence valid when tested code is committed unchanged', () =>
     expect(judge(req(), [run({ code: { commit: 'c0', tree: 't1' } })], now).status).toBe('PASS'));
   it('never lets a build prove runtime behaviour', () => {

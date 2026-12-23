@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { chmodSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { codeState } from '../../src/evidence/code-state.js';
@@ -40,6 +41,25 @@ describe('code state', () => {
     const b = await codeState(dir);
     expect(b.commit).toBe(a.commit);
     expect(b.tree).not.toBe(a.tree);
+  });
+  it.skipIf(process.platform === 'win32')('survives one failed git command', async () => {
+    const dir = tempRepo();
+    const before = await codeState(dir);
+    const bin = tempDir();
+    const git = execFileSync('which', ['git'], { encoding: 'utf8' }).trim();
+    // Fails the first write-tree, then behaves normally.
+    writeFileSync(
+      join(bin, 'git'),
+      `#!/bin/sh\nif [ "$1" = write-tree ] && [ ! -e "${bin}/failed" ]; then touch "${bin}/failed"; exit 1; fi\nexec "${git}" "$@"\n`,
+    );
+    chmodSync(join(bin, 'git'), 0o755);
+    const path = process.env['PATH'];
+    process.env['PATH'] = `${bin}:${path}`;
+    try {
+      expect(await codeState(dir)).toEqual(before);
+    } finally {
+      process.env['PATH'] = path;
+    }
   });
   it('is unknown outside git', async () =>
     expect(await codeState(tempDir())).toEqual({ commit: null, tree: null }));
