@@ -26,8 +26,13 @@ export interface WriteEvent {
   path: string;
   outcome: 'delivered' | 'response-dropped' | 'request-dropped' | 'failed' | 'pending';
   serverStatus: number | null;
-  /** Short hash. Equal values mean the client sent the same key again. */
+  /** Short hash. Equal values mean the client sent the same key again. Null means none was recognised. */
   idempotencyKey: string | null;
+  keyIn?: 'header' | 'body';
+  /** GraphQL operation name. */
+  operation?: string;
+  /** Sent while the page loaded or the form was filled in, so it was never disturbed. */
+  beforeSubmit?: true;
 }
 
 export interface Trial {

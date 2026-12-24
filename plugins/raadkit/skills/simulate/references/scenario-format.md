@@ -22,8 +22,10 @@
 | `target` | The page with the form. Loopback only. |
 | `prepare` | Actions: `fill`, `click`, `check`, `select`, `press` (with `key`), `waitFor`. |
 | `submit` | Playwright selector. It must match one element. |
-| `request` | The write to disturb. `*` matches one path segment, `**` matches any number. |
+| `request` | The write to disturb. `*` matches one path segment, `**` matches any number. Requests sent before the submit are never disturbed. |
+| `request.operation` | Optional GraphQL operation name. Use it when several mutations share one path. Queries are ignored. |
 | `settled` | Elements that are visible only after success, and only after an error. |
+| `settled.quietMs` | Default 3000. RaadKit keeps watching until no matching request was sent for this long, then counts. Raise it if the app retries later, for example 10000. |
 | `probe.get` | Path or loopback URL. It shares the browser session's login. |
 | `probe.count` | Path to a list or number: `$`, `$.orders`, `$.data.items`, `$.total`. |
 | `expect.delta` | New records for one completed action. Usually 1. |

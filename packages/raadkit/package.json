@@ -1,6 +1,6 @@
 {
   "name": "raadkit",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Test what your web app really stores when the network, the browser or the user misbehaves.",
   "type": "module",
   "license": "Apache-2.0",

@@ -28,7 +28,7 @@ export function runSummary(r: ScenarioEvidence, report: string): string {
   const writes = example?.writes
     .map(
       (w) =>
-        `${w.outcome}${w.serverStatus ? `/${w.serverStatus}` : ''}${w.idempotencyKey ? ` key=${w.idempotencyKey}` : ' no-key'}`,
+        `${w.outcome}${w.serverStatus ? `/${w.serverStatus}` : ''}${w.idempotencyKey ? ` key=${w.idempotencyKey}(${w.keyIn ?? 'header'})` : ' key-not-seen'}${w.operation ? ` ${w.operation}` : ''}${w.beforeSubmit ? ' before-submit' : ''}`,
     )
     .join(' -> ');
   return [

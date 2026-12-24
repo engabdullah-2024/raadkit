@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import type { Browser, BrowserContext, Page, Request, Route } from 'playwright-core';
 import { RaadError } from '../errors.js';
 import { assertLoopback, isLoopbackHost } from '../engine/guard.js';
 import { countAt, fillTemplate, matchPath, type Scenario, type Step } from '../engine/schema.js';
 import type { WriteEvent } from '../evidence/types.js';
+import { inspect, type Payload } from './payload.js';
 
 export type { Browser };
 export type Fault = 'drop-response' | 'drop-request' | null;
@@ -48,7 +48,9 @@ export class Session {
   readonly consoleErrors: string[] = [];
   readonly blockedHosts = new Set<string>();
   readonly secrets: string[] = [];
-  faultTriggered = false;
+  /** The write that the fault was applied to. */
+  disturbed: WriteEvent | null = null;
+  private submitted = false;
   private inFlight = 0;
   private escaped: string | null = null;
 
@@ -85,11 +87,13 @@ export class Session {
     return session;
   }
 
-  private isWrite(request: Request): boolean {
-    return (
-      request.method() === this.spec.request.method &&
-      matchPath(this.spec.request.path, new URL(request.url()).pathname)
-    );
+  /** Returns details when this is the kind of write the scenario describes. */
+  private asWrite(request: Request): Payload | null {
+    const { method, path, operation } = this.spec.request;
+    if (request.method() !== method || !matchPath(path, new URL(request.url()).pathname)) return null;
+    const payload = inspect(request);
+    if (operation) return payload.operations.includes(operation) ? payload : null;
+    return payload.readOnly ? null : payload;
   }
 
   private async handle(route: Route): Promise<void> {
@@ -99,21 +103,25 @@ export class Session {
       this.blockedHosts.add(url.hostname);
       return route.abort('blockedbyclient');
     }
-    if (!this.isWrite(request)) return route.continue();
+    const payload = this.asWrite(request);
+    if (!payload) return route.continue();
 
-    const key = request.headers()['idempotency-key'];
+    const { operations, idempotencyKey, keyIn } = payload;
     const event: WriteEvent = {
       method: request.method(),
       path: url.pathname,
       outcome: 'pending',
       serverStatus: null,
-      idempotencyKey: key ? createHash('sha256').update(key).digest('hex').slice(0, 8) : null,
+      idempotencyKey,
+      ...(keyIn ? { keyIn } : {}),
+      ...(operations.length ? { operation: operations.join('+') } : {}),
+      ...(this.submitted ? {} : { beforeSubmit: true }),
     };
     this.writes.push(event);
     this.inFlight++;
     try {
-      const armed = this.fault && !this.faultTriggered;
-      if (armed) this.faultTriggered = true;
+      const armed = this.fault && this.submitted && !this.disturbed;
+      if (armed) this.disturbed = event;
       if (armed && this.fault === 'drop-request') {
         event.outcome = 'request-dropped';
         return await route.abort('connectionreset');
@@ -207,7 +215,11 @@ export class Session {
   /** Clicks submit as a user would. Returns false if the button is not usable. */
   async submit(times: 1 | 2 = 1): Promise<boolean> {
     try {
-      await this.page.locator(this.spec.submit).click({ clickCount: times, timeout: 3_000 });
+      const button = this.page.locator(this.spec.submit);
+      // Wait for the button first, so that requests sent in the meantime do not count as the submit.
+      await button.click({ trial: true, timeout: 3_000 });
+      this.submitted = true;
+      await button.click({ clickCount: times, timeout: 3_000 });
       return true;
     } catch {
       return false;
@@ -225,7 +237,7 @@ export class Session {
       .count()
       .catch(() => 0)) > 0;
 
-  private async screen(): Promise<'success' | 'error' | null> {
+  async screen(): Promise<'success' | 'error' | null> {
     if (await this.visible(this.spec.settled.success)) return 'success';
     return (await this.visible(this.spec.settled.error)) ? 'error' : null;
   }
@@ -248,6 +260,22 @@ export class Session {
       'The page showed neither the success nor the error element in time.',
       'Check settled.success and settled.error, or raise settled.timeoutMs. Forms that submit by full page load are not supported yet.',
     );
+  }
+
+  /** Keeps watching for late retries. Returns false if matching requests never stop. */
+  async watch(): Promise<boolean> {
+    const { quietMs, timeoutMs } = this.spec.settled;
+    const deadline = Date.now() + quietMs + timeoutMs;
+    let seen = this.writes.length;
+    let since = Date.now();
+    while (Date.now() - since < quietMs) {
+      if (Date.now() > deadline) return false;
+      await pause(50);
+      if (this.inFlight === 0 && this.writes.length === seen) continue;
+      seen = this.writes.length;
+      since = Date.now();
+    }
+    return true;
   }
 
   private async readProbe(): Promise<number> {

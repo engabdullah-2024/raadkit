@@ -29,7 +29,7 @@ Change only the scenario, or only the code. Keep every other field the same.
 | `lost-response` and `double-submit` | Late retry or two requests at once |
 | The same scenario before and after a fix | Whether that code matters |
 
-Read the request history in the result. `no-key` means the client sent no idempotency key. Two different `key=` values mean the retry looked like a new action to the server.
+Read the request history in the result. `key-not-seen` means RaadKit recognised no idempotency key in the headers or the body. The key may have another name, so check the code before you call it missing. Two different `key=` values mean the retry looked like a new action to the server. `before-submit` marks requests that were never disturbed.
 
 ## 4. Connect it to code
 
@@ -57,4 +57,4 @@ Separate these three clearly: **confirmed** (with run IDs), **likely** (reasonin
 
 ## Example
 
-> Two orders after a retry: `lost-response` fails and `lost-request` passes on the same code, so the duplicate depends on the first order already being saved. The history shows `no-key` on both requests (`checkout.js:41`), and the server inserts without checking (`orders.js:18`).
+> Two orders after a retry: `lost-response` fails and `lost-request` passes on the same code, so the duplicate depends on the first order already being saved. The history shows `key-not-seen` on both requests, and the client code sends none (`checkout.js:41`), and the server inserts without checking (`orders.js:18`).

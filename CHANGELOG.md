@@ -2,6 +2,28 @@
 
 This project uses [semantic versioning](https://semver.org/). Before 1.0, minor versions can contain breaking changes.
 
+## 0.1.1 (unreleased)
+
+Corrects results. **Version 0.1.0 could report PASS for an app that stores duplicates.** Run important scenarios again after updating.
+
+### Fixed
+
+- The fault now hits the first matching request sent **after the submit**. In 0.1.0, a matching request sent while the page loaded, such as an analytics call to `/graphql`, used it up, and the real submit was never tested.
+- RaadKit keeps watching for late writes before it counts. In 0.1.0, a retry sent a few seconds later in the background was missed. The wait is 3 seconds after the last matching request. Change it with `settled.quietMs`. The report says how long it watched.
+- An idempotency key sent in the request body is now recognised. In 0.1.0 it was shown as `no-key`, which could lead to wrong advice. A request without a recognised key now says `key-not-seen`.
+- "The app recovered by itself" is no longer said about an app that only showed success and never sent the data again.
+
+### Added
+
+- `request.operation` selects one GraphQL operation. GraphQL queries are no longer treated as writes.
+- When one submit sends several different requests that all match, the result is BLOCKED with `AMBIGUOUS_REQUEST` instead of a guess. When matching requests never stop, it is not a PASS (`NEVER_QUIET`).
+
+### Changed
+
+- Each trial takes about 3 seconds longer. Set `settled.quietMs` lower only for an app that never retries in the background.
+- A PASS recorded by 0.1.0 can no longer be used as proof, and reports mark it as stale. FAIL results from 0.1.0 still count.
+- Scenario files from 0.1.0 work without changes.
+
 ## 0.1.0 (2026-12-23)
 
 First version.

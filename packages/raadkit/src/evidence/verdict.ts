@@ -44,6 +44,8 @@ export interface Judged {
 }
 
 const reject = (message: string, fix: string) => new RaadError('EVIDENCE_REQUIRED', message, fix);
+/** Version 0.1.0 could pass an app that duplicates data. See the changelog. */
+export const missedLateWrites = (toolVersion: string) => toolVersion === '0.1.0';
 const sameCode = (a: CodeState, b: CodeState) => a.tree === b.tree;
 
 /** The rules that stop a claim from being stronger than its evidence. */
@@ -53,6 +55,14 @@ export function judge(input: Claim, evidence: Evidence[], current: CodeState): J
     throw reject(
       'Evidence must be collected by RaadKit.',
       'Cite IDs returned by raadkit_run or raadkit_script.',
+    );
+  const outdated = evidence.find(
+    (e) => e.kind === 'scenario' && e.status === 'PASS' && missedLateWrites(e.toolVersion),
+  );
+  if (outdated && (status === 'PASS' || status === 'supported'))
+    throw reject(
+      `${outdated.id} passed with RaadKit 0.1.0, which could miss some duplicates.`,
+      'Run the scenario again with this version.',
     );
   const isHypothesisStatus = ['supported', 'eliminated', 'unresolved'].includes(status);
   if (isHypothesisStatus !== (type === 'hypothesis'))

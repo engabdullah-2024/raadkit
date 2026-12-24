@@ -30,7 +30,7 @@ export const orderScenario = (url: string, extra: Record<string, unknown> = {}) 
   prepare: [{ fill: '#email', value: 'raad-{{run}}@example.test' }],
   submit: '#submit',
   request: { method: 'POST', path: '/api/orders' },
-  settled: { success: '#done', error: '#error' },
+  settled: { success: '#done', error: '#error', quietMs: 300 },
   probe: { get: '/api/orders?email=raad-{{run}}@example.test', count: '$.orders' },
   expect: { delta: 1 },
   ...extra,

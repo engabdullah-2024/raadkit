@@ -33,7 +33,7 @@ persisted-key    PASS (1)          PASS (1)          PASS (1)          PASS (1)
 
 In every failing case above, the customer saw "Order confirmed". Two common fixes, disabling the button and keeping a key in memory, still allow duplicates.
 
-> **Status:** 0.1.0, an early release. The automated tests pass on Windows, macOS and Linux.
+> **Status:** 0.1.1, an early release. The automated tests pass on Windows, macOS and Linux.
 
 ## Install
 
@@ -77,6 +77,7 @@ Claude reads your code, asks you to confirm test data, writes a scenario and run
 ## Why trust the result
 
 - **Your real server handles the write.** RaadKit drops the response on the way back, then counts what was stored.
+- **It keeps watching.** The count is taken only after no matching request was sent for 3 seconds, so a retry in the background is not missed. You can make it wait longer.
 - **A control run comes first.** If the normal flow is broken, the result is BLOCKED, not FAIL.
 - **The model cannot award a PASS.** Code rejects any verdict that does not cite evidence collected by the tool, for the current version of your code.
 - **A build never proves behavior.** Build and test results support only claims about building and testing.

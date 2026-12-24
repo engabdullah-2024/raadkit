@@ -1,5 +1,5 @@
 import { redactDeep } from './redact.js';
-import type { Judged } from './verdict.js';
+import { missedLateWrites, type Judged } from './verdict.js';
 import type { CodeState, CommandEvidence, Evidence, ScenarioEvidence, Trial } from './types.js';
 
 export interface VerdictRecord extends Judged {
@@ -26,7 +26,7 @@ function trialRow(label: string, t: Trial): string {
   const writes = t.writes
     .map(
       (w) =>
-        `${w.outcome}${w.serverStatus ? ` (server ${w.serverStatus})` : ''}${w.idempotencyKey ? ` key ${w.idempotencyKey}` : ''}`,
+        `${w.outcome}${w.serverStatus ? ` (server ${w.serverStatus})` : ''}${w.idempotencyKey ? ` key ${w.idempotencyKey}` : ''}${w.beforeSubmit ? ' before the submit' : ''}`,
     )
     .join(', then ');
   return `| ${label} | ${writes || 'none'} | ${t.screens.join(', then ') || 'none'} | ${t.before} → ${t.after} | ${cell(t.error ? t.error.message : t.notes.join(' ')) || 'none'} |`;
@@ -49,7 +49,7 @@ ${r.reason ? `**Reason:** ${cell(r.reason)}\n` : ''}
 | --- | --- | --- | --- | --- |
 ${[r.baseline ? trialRow('Control, no fault', r.baseline) : '', ...r.trials.map((t, i) => trialRow(String(i + 1), t))].filter(Boolean).join('\n')}
 
-Equal key values mean the client reused the same idempotency key.
+Equal key values mean the client sent the same idempotency key again. RaadKit looks for keys under common names in the headers and the body, so a request without one here may still carry a key under another name.
 ${pageText.length ? `\n## Text shown by the app\n\n${bullets(pageText.map(cell))}\n` : ''}${consoleErrors.length ? `\n## Browser console errors\n\n${bullets(consoleErrors.map(cell))}\n` : ''}${blocked.length ? `\n## Blocked hosts\n\n${bullets(blocked.map(cell))}\n` : ''}
 ## Reproduce
 
@@ -94,7 +94,11 @@ export function verificationReport(
   evidence: Map<string, Evidence>,
   now: CodeState,
 ): { markdown: string; json: object } {
-  const isStale = (v: VerdictRecord) => v.code.tree !== now.tree;
+  const isStale = (v: VerdictRecord) =>
+    v.code.tree !== now.tree ||
+    ((v.status === 'PASS' || v.status === 'supported') &&
+      v.category === 'runtime' &&
+      missedLateWrites(v.toolVersion));
   const section = (type: VerdictRecord['type'], title: string) => {
     const items = verdicts.filter((v) => v.type === type);
     if (!items.length) return '';
@@ -122,7 +126,7 @@ export function verificationReport(
   const markdown = `# RaadKit report
 
 ${[...counts].map(([s, n]) => `${n} ${s}`).join(', ') || 'No verdicts recorded.'}
-${verdicts.some(isStale) ? '\n**Some verdicts are stale:** the code changed after they were recorded. Run them again before relying on them.\n' : ''}${section('requirement', 'Requirements')}${section('hypothesis', 'Causes considered')}${used.length ? `\n## Evidence\n\n${bullets(used.map((e) => `[${e.id}](../${e.id}/report.md): ${e.status}, ${e.kind === 'scenario' ? `${e.scenario}. ${e.observed}` : `${e.category} (\`${e.command}\`). ${e.basis}`}`))}\n` : ''}${notes.length ? `\n## Agent notes (reasoning, not proof)\n\n${bullets(notes)}\n` : ''}
+${verdicts.some(isStale) ? '\n**Some verdicts are stale:** the code changed after they were recorded, or RaadKit 0.1.0 recorded them, which could miss duplicates. Run them again before relying on them.\n' : ''}${section('requirement', 'Requirements')}${section('hypothesis', 'Causes considered')}${used.length ? `\n## Evidence\n\n${bullets(used.map((e) => `[${e.id}](../${e.id}/report.md): ${e.status}, ${e.kind === 'scenario' ? `${e.scenario}. ${e.observed}` : `${e.category} (\`${e.command}\`). ${e.basis}`}`))}\n` : ''}${notes.length ? `\n## Agent notes (reasoning, not proof)\n\n${bullets(notes)}\n` : ''}
 ## Limitations
 
 ${bullets(limits.length ? limits : ['No evidence was collected.'])}

@@ -29,6 +29,8 @@ export const DESCRIPTIONS: Record<ScenarioName, string> = {
     'The server handles the request, the response is lost, and the user reloads the page and submits again.',
 };
 
+const afterSubmit = (writes: Trial['writes']) => writes.filter((w) => !w.beforeSubmit);
+
 async function trial(
   browser: Browser,
   spec: Scenario,
@@ -52,35 +54,62 @@ async function trial(
       throw new RaadError('STEP_FAILED', `Could not click "${spec.submit}".`, 'Check the submit selector.');
     screens.push(await session.settle(sent));
 
-    if (FAULTS[scenario] && !session.faultTriggered)
+    // Some apps show success first and send later.
+    if (FAULTS[scenario] && !session.disturbed) await session.watch();
+    if (FAULTS[scenario] && !session.disturbed)
       throw new RaadError(
         'FAULT_NOT_TRIGGERED',
-        `No ${spec.request.method} request matched ${spec.request.path}, so nothing was disturbed.`,
-        'Check request.method and request.path against the browser network log.',
+        `No ${spec.request.method} request matched ${spec.request.path}${spec.request.operation ? ` with the operation ${spec.request.operation}` : ''} after the submit, so nothing was disturbed.`,
+        'Check request.method, request.path and request.operation against the browser network log.',
       );
-    const first = session.writes[sent];
-    if (FAULTS[scenario] === 'drop-response' && (first?.serverStatus ?? 500) >= 400)
+    const status = session.disturbed?.serverStatus ?? null;
+    if (FAULTS[scenario] === 'drop-response' && (status ?? 500) >= 400)
       throw new RaadError(
         'FAULT_NOT_TRIGGERED',
-        `The server answered the disturbed request with ${first?.serverStatus ?? 'no response'}, so nothing was saved before the response was lost.`,
+        `The server answered the disturbed request with ${status ?? 'no response'}, so nothing was saved before the response was lost.`,
         'Check the app log, then use valid test data.',
       );
 
-    if (FAULTS[scenario] && screens[0] === 'success')
-      notes.push('The app recovered by itself, so the user did not retry.');
     if (FAULTS[scenario] && screens[0] === 'error') {
-      const already = session.writes.length;
+      let already = session.writes.length;
       if (scenario === 'reload-and-retry') {
         await session.reload();
         retried = await session.prepare().then(
-          () => session.submit(),
+          () => {
+            already = session.writes.length;
+            return session.submit();
+          },
           () => false,
         );
       } else retried = await session.submit();
       if (retried) screens.push(await session.settle(already));
       else notes.push('The form could not be submitted again.');
     }
+    const quiet = await session.watch();
+    const last = await session.screen();
+    if (last && last !== screens.at(-1)) screens.push(last);
+    if (FAULTS[scenario] && screens[0] === 'success')
+      notes.push(
+        session.writes.at(-1) === session.disturbed
+          ? 'The screen showed success, although the app never received an answer.'
+          : 'The app recovered by itself, so the user did not retry.',
+      );
     after = await session.probe();
+    if (!quiet && after - before === spec.expect.delta)
+      throw new RaadError(
+        'NEVER_QUIET',
+        `Requests that match ${spec.request.path} never stopped, so the stored count may not be final.`,
+        'Make request.path or request.operation match only the submitted write.',
+      );
+    if (scenario === 'happy-path' && FAULTS[spec.scenario]) {
+      const names = new Set(afterSubmit(session.writes).map((w) => w.operation ?? w.path));
+      if (names.size > 1)
+        throw new RaadError(
+          'AMBIGUOUS_REQUEST',
+          `One submit sent different requests that all match: ${[...names].join(', ')}. RaadKit cannot tell which one to disturb.`,
+          'Name the one that stores the data, with a narrower request.path or with request.operation for GraphQL.',
+        );
+    }
     if (screens.at(-1) === 'error' && after > before)
       notes.push('Data was saved, but the last screen shows an error.');
     if (shot) await session.screenshot(shot);
@@ -213,6 +242,8 @@ export async function runScenario(
     await browser.close();
   }
 
+  const sentInControl = afterSubmit(baseline.writes).length;
+  const watched = spec.settled.quietMs / 1000;
   const created = [baseline, ...trials].reduce((sum, t) => sum + Math.max(0, t.delta), 0);
   const record: ScenarioEvidence = {
     id,
@@ -238,6 +269,12 @@ export async function runScenario(
     limitations: [
       'RaadKit cannot tell whether the running app was built from the current code. Restart it after changes.',
       `The app keeps the ${created} test record${created === 1 ? '' : 's'} created by this run.`,
+      watched
+        ? `RaadKit stopped watching after ${watched} s without a matching request. A later retry would not be seen. Raise settled.quietMs if the app retries later.`
+        : 'RaadKit did not wait for late retries, because settled.quietMs is 0.',
+      ...(FAULTS[spec.scenario] && sentInControl > 1
+        ? [`One submit sent ${sentInControl} matching requests. Only the first was disturbed.`]
+        : []),
       'Only the browser was observed. Calls the server makes to other systems are not visible.',
       ...(code.tree === null ? ['This project is not in git, so the code version is unknown.'] : []),
     ],
