@@ -1,7 +1,7 @@
 # macOS has its own workflow, macos.yml, because GitHub often has no free Mac runner.
 name: CI
 on:
-  push: { branches: [main] }
+  push: { branches: [main, 'release/**'] }
   pull_request:
   schedule: [{ cron: '23 4 * * 1' }] # catches changes in Claude Code's plugin rules
 permissions: { contents: read }
