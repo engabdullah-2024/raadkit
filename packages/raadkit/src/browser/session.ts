@@ -9,6 +9,8 @@ export type { Browser };
 export type Fault = 'drop-response' | 'drop-request' | null;
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const STEP_TIMEOUT = 5_000;
+/** Long enough for a slow computer or a message that covers the button for a while. */
+const BUTTON_TIMEOUT = 10_000;
 
 export async function launchBrowser(): Promise<Browser> {
   let chromium;
@@ -212,18 +214,49 @@ export class Session {
     }
   }
 
-  /** Clicks submit as a user would. Returns false if the button is not usable. */
+  /** Clicks submit as a user would, once the button can be used. Returns false if it never can. */
   async submit(times: 1 | 2 = 1): Promise<boolean> {
+    const button = this.page.locator(this.spec.submit);
     try {
-      const button = this.page.locator(this.spec.submit);
       // Wait for the button first, so that requests sent in the meantime do not count as the submit.
-      await button.click({ trial: true, timeout: 3_000 });
+      await button.click({ trial: true, timeout: BUTTON_TIMEOUT });
       this.submitted = true;
-      await button.click({ clickCount: times, timeout: 3_000 });
+      await button.click({ clickCount: times, timeout: BUTTON_TIMEOUT });
       return true;
     } catch {
       return false;
     }
+  }
+
+  /**
+   * Tries again after an error, as a patient user would.
+   * "recovered": the app reached success by itself first. "unavailable": the button is disabled or gone.
+   */
+  async retry(): Promise<'sent' | 'recovered' | 'unavailable'> {
+    const button = this.page.locator(this.spec.submit);
+    const deadline = Date.now() + BUTTON_TIMEOUT;
+    while (Date.now() < deadline) {
+      const ready = await button.click({ trial: true, timeout: 1_000 }).then(
+        () => true,
+        () => false,
+      );
+      // Clicking now would place a new order, not retry the old one.
+      if ((await this.screen()) === 'success') return 'recovered';
+      if (!ready) continue;
+      try {
+        await button.click({ timeout: 3_000 });
+        return 'sent';
+      } catch {
+        // It stopped being usable in between. Look again.
+      }
+    }
+    const usable = await button.isEnabled({ timeout: 1_000 }).catch(() => false);
+    if (!usable || !(await button.isVisible().catch(() => false))) return 'unavailable';
+    throw new RaadError(
+      'STEP_FAILED',
+      `Could not click "${this.spec.submit}" again within ${BUTTON_TIMEOUT / 1_000} s, although it looks usable. The retry was not tested.`,
+      'Check whether something covers the button after an error, or run again on a less busy computer.',
+    );
   }
 
   async reload(): Promise<void> {

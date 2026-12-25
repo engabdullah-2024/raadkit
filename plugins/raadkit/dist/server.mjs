@@ -36588,6 +36588,7 @@ function inspect(request) {
 // src/browser/session.ts
 var pause = (ms) => new Promise((r) => setTimeout(r, ms));
 var STEP_TIMEOUT = 5e3;
+var BUTTON_TIMEOUT = 1e4;
 async function launchBrowser() {
   let chromium;
   try {
@@ -36782,17 +36783,45 @@ var Session = class _Session {
       );
     }
   }
-  /** Clicks submit as a user would. Returns false if the button is not usable. */
+  /** Clicks submit as a user would, once the button can be used. Returns false if it never can. */
   async submit(times = 1) {
+    const button = this.page.locator(this.spec.submit);
     try {
-      const button = this.page.locator(this.spec.submit);
-      await button.click({ trial: true, timeout: 3e3 });
+      await button.click({ trial: true, timeout: BUTTON_TIMEOUT });
       this.submitted = true;
-      await button.click({ clickCount: times, timeout: 3e3 });
+      await button.click({ clickCount: times, timeout: BUTTON_TIMEOUT });
       return true;
     } catch {
       return false;
     }
+  }
+  /**
+   * Tries again after an error, as a patient user would.
+   * "recovered": the app reached success by itself first. "unavailable": the button is disabled or gone.
+   */
+  async retry() {
+    const button = this.page.locator(this.spec.submit);
+    const deadline = Date.now() + BUTTON_TIMEOUT;
+    while (Date.now() < deadline) {
+      const ready = await button.click({ trial: true, timeout: 1e3 }).then(
+        () => true,
+        () => false
+      );
+      if (await this.screen() === "success") return "recovered";
+      if (!ready) continue;
+      try {
+        await button.click({ timeout: 3e3 });
+        return "sent";
+      } catch {
+      }
+    }
+    const usable = await button.isEnabled({ timeout: 1e3 }).catch(() => false);
+    if (!usable || !await button.isVisible().catch(() => false)) return "unavailable";
+    throw new RaadError(
+      "STEP_FAILED",
+      `Could not click "${this.spec.submit}" again within ${BUTTON_TIMEOUT / 1e3} s, although it looks usable. The retry was not tested.`,
+      "Check whether something covers the button after an error, or run again on a less busy computer."
+    );
   }
   async reload() {
     await this.page.reload({ waitUntil: "load" });
@@ -37418,7 +37447,11 @@ async function trial(browser, spec, scenario, shot) {
     await session.prepare();
     const sent = session.writes.length;
     if (!await session.submit(scenario === "double-submit" ? 2 : 1))
-      throw new RaadError("STEP_FAILED", `Could not click "${spec.submit}".`, "Check the submit selector.");
+      throw new RaadError(
+        "STEP_FAILED",
+        `Could not click "${spec.submit}" within 10 s.`,
+        "Check the submit selector, and that nothing covers the button or keeps it disabled."
+      );
     screens.push(await session.settle(sent));
     if (FAULTS[scenario] && !session.disturbed) await session.watch();
     if (FAULTS[scenario] && !session.disturbed)
@@ -37435,19 +37468,19 @@ async function trial(browser, spec, scenario, shot) {
         "Check the app log, then use valid test data."
       );
     if (FAULTS[scenario] && screens[0] === "error") {
-      let already = session.writes.length;
-      if (scenario === "reload-and-retry") {
-        await session.reload();
-        retried = await session.prepare().then(
-          () => {
-            already = session.writes.length;
-            return session.submit();
-          },
-          () => false
-        );
-      } else retried = await session.submit();
+      if (scenario === "reload-and-retry") await session.reload();
+      const ready = scenario !== "reload-and-retry" || await session.prepare().then(
+        () => true,
+        () => false
+      );
+      const already = session.writes.length;
+      const outcome = ready ? await session.retry() : "unavailable";
+      retried = outcome === "sent";
       if (retried) screens.push(await session.settle(already));
-      else notes.push("The form could not be submitted again.");
+      else
+        notes.push(
+          outcome === "recovered" ? "The app recovered by itself, so the user did not retry." : "The form could not be submitted again, so no retry was sent."
+        );
     }
     const quiet = await session.watch();
     const last = await session.screen();

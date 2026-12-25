@@ -10,6 +10,8 @@ Corrects results. **Version 0.1.0 could report PASS for an app that stores dupli
 
 - The fault now hits the first matching request sent **after the submit**. In 0.1.0, a matching request sent while the page loaded, such as an analytics call to `/graphql`, used it up, and the real submit was never tested.
 - RaadKit keeps watching for late writes before it counts. In 0.1.0, a retry sent a few seconds later in the background was missed. The wait is 3 seconds after the last matching request. Change it with `settled.quietMs`. The report says how long it watched.
+- RaadKit waits up to 10 seconds for the submit button, instead of 3. In 0.1.0, if a message covered the button after an error or the computer was slow, the retry was skipped and the result could still be PASS. If the retry cannot be sent although the button looks usable, the result is now UNVERIFIED.
+- RaadKit no longer clicks again when the app recovers by itself while the user waits. In 0.1.0 that click placed a new order and could be reported as a duplicate.
 - An idempotency key sent in the request body is now recognised. In 0.1.0 it was shown as `no-key`, which could lead to wrong advice. A request without a recognised key now says `key-not-seen`.
 - "The app recovered by itself" is no longer said about an app that only showed success and never sent the data again.
 

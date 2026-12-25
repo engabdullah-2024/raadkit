@@ -60,7 +60,7 @@ Each run saves `scenario.json` beside its report. Copy it into the project to ru
 | `AMBIGUOUS_REQUEST` | One submit sends several different requests that all match | Make `request.path` narrower, or set `request.operation` for GraphQL. |
 | `NEVER_QUIET` | The page keeps sending matching requests, such as polling | Same as above. |
 | `SETTLE_TIMEOUT` | Wrong `settled` selectors, or the app shows no error at all | If the app is silent after a failure, report that as a finding. |
-| `STEP_FAILED` | The selector matches nothing, or several elements | Use an id or a `data-testid`. |
+| `STEP_FAILED` | The selector matches nothing or several elements, or something covers the button | Use an id or a `data-testid`. Check what covers the button after an error. |
 | `PROBE_FAILED` with a redirect | The endpoint needs login | Add `login`. |
 | `PROBE_FAILED`, count keeps changing | Other activity | Filter the probe with `{{run}}`. |
 | `REDIRECT_BLOCKED` | The flow leaves this computer, for example to a payment page | Use the provider's local mock, or test up to that step. |

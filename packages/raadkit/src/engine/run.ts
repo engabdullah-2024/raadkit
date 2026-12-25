@@ -51,7 +51,11 @@ async function trial(
     await session.prepare();
     const sent = session.writes.length;
     if (!(await session.submit(scenario === 'double-submit' ? 2 : 1)))
-      throw new RaadError('STEP_FAILED', `Could not click "${spec.submit}".`, 'Check the submit selector.');
+      throw new RaadError(
+        'STEP_FAILED',
+        `Could not click "${spec.submit}" within 10 s.`,
+        'Check the submit selector, and that nothing covers the button or keeps it disabled.',
+      );
     screens.push(await session.settle(sent));
 
     // Some apps show success first and send later.
@@ -71,19 +75,23 @@ async function trial(
       );
 
     if (FAULTS[scenario] && screens[0] === 'error') {
-      let already = session.writes.length;
-      if (scenario === 'reload-and-retry') {
-        await session.reload();
-        retried = await session.prepare().then(
-          () => {
-            already = session.writes.length;
-            return session.submit();
-          },
+      if (scenario === 'reload-and-retry') await session.reload();
+      const ready =
+        scenario !== 'reload-and-retry' ||
+        (await session.prepare().then(
+          () => true,
           () => false,
-        );
-      } else retried = await session.submit();
+        ));
+      const already = session.writes.length;
+      const outcome = ready ? await session.retry() : 'unavailable';
+      retried = outcome === 'sent';
       if (retried) screens.push(await session.settle(already));
-      else notes.push('The form could not be submitted again.');
+      else
+        notes.push(
+          outcome === 'recovered'
+            ? 'The app recovered by itself, so the user did not retry.'
+            : 'The form could not be submitted again, so no retry was sent.',
+        );
     }
     const quiet = await session.watch();
     const last = await session.screen();

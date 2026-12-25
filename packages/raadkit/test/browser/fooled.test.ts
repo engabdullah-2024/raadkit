@@ -164,6 +164,36 @@ describe('late writes', () => {
   });
 });
 
+describe('a button that is not ready yet', () => {
+  // Something covers the button for 4 seconds, such as a toast or a slow computer.
+  const cover = `const cover=()=>{const d=document.createElement('div');d.style='position:fixed;inset:0';document.body.append(d);setTimeout(()=>d.remove(),4000)};`;
+  it('waits before the first submit', async () => {
+    const r = await run(`${cover}cover();${CLICK}`);
+    expect(r.status, r.reason).toBe('FAIL');
+  });
+  it('waits before the retry, instead of passing without one', async () => {
+    const r = await run(
+      `${cover}$('go').onclick=()=>post(order()).then(()=>show('ok'),()=>{show('err');cover()})`,
+    );
+    expect(r.status, r.reason).toBe('FAIL');
+    expect(r.trials[0]).toMatchObject({ retried: true, delta: 2 });
+  });
+  it('does not pass when it could never retry on a button that looks usable', async () => {
+    const r = await run(
+      `$('go').onclick=()=>post(order()).then(()=>show('ok'),()=>{show('err');const d=document.createElement('div');d.style='position:fixed;inset:0';document.body.append(d)})`,
+    );
+    expect(r.status).toBe('UNVERIFIED');
+    expect(r.reason).toContain('STEP_FAILED');
+  });
+  it('does not order again after the app recovered while the user waited', async () => {
+    const r = await run(
+      `$('go').onclick=()=>{const o=order({key:crypto.randomUUID()});$('go').disabled=true;const ok=()=>{show('ok');$('go').disabled=false};post(o).then(ok,()=>{show('err');setTimeout(()=>post(o).then(ok),2000)})}`,
+    );
+    expect(r.status, r.reason).toBe('PASS');
+    expect(r.trials[0]).toMatchObject({ retried: false, delta: 1, screens: ['error', 'success'] });
+  });
+});
+
 describe('idempotency keys', () => {
   it('sees a key in the body (0.1.0 said "no-key")', async () => {
     const r = await run(
