@@ -1,6 +1,6 @@
 # Progress
 
-**0.1.0 is published. 0.1.1 corrects several causes of a wrong result and is waiting for the owner's approval.** Last updated 2026-12-25.
+**0.1.0 is published. 0.1.1 corrects several causes of a wrong result. It is released on GitHub and next goes to npm.** Last updated 2026-12-25.
 
 ## Definition of Done
 

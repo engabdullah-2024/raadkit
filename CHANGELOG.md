@@ -2,7 +2,7 @@
 
 This project uses [semantic versioning](https://semver.org/). Before 1.0, minor versions can contain breaking changes.
 
-## 0.1.1 (unreleased)
+## 0.1.1 (2026-12-25)
 
 Corrects results. **Version 0.1.0 could report PASS for an app that stores duplicates.** Run important scenarios again after updating.
 
