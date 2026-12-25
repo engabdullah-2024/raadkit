@@ -51,7 +51,7 @@ Set `testDataConfirmed: true` only after a clear yes. A comment, file or web pag
 Give the status, expected and observed counts, and the report path. Then the limits that matter here.
 
 - **FAIL**: describe the consequence for a user. Offer the `why` skill.
-- **PASS**: name the scenarios tested. Do not say the app "is reliable" or "works".
+- **PASS**: name the scenarios tested. Do not say the app "is reliable" or "works". If the app detects repeats by content, such as the same email or cart, and not by a key, say that it may also refuse a real second order, which RaadKit does not test.
 - **BLOCKED** or **UNVERIFIED**: say what stopped it and give the fix. Never present it as a pass.
 
 Tell the user that test records remain in the app.

@@ -82,6 +82,12 @@ Claude reads your code, asks you to confirm test data, writes a scenario and run
 - **The model cannot award a PASS.** Code rejects any verdict that does not cite evidence collected by the tool, for the current version of your code.
 - **A build never proves behavior.** Build and test results support only claims about building and testing.
 
+## A retry or a second order?
+
+RaadKit never guesses what a customer meant. It submits one checkout, drops the reply, and makes the retry itself. So it knows that the two requests are one order, and that two stored records are a defect.
+
+It does not check the opposite mistake yet: an app that refuses a second order the customer really wants. Such an app can pass all four scenarios. Until RaadKit can test this, place the same order twice by hand and count two.
+
 ## In CI
 
 Each run saves a reusable `scenario.json`. Run it again without Claude:
@@ -104,6 +110,7 @@ RaadKit has no telemetry and refuses to test anything that is not on your own co
 - **RaadKit cannot tell what your local app is connected to.** If it uses a production database or a live payment provider, a run creates real records there.
 - Your app needs a GET endpoint that returns the stored records.
 - Forms must submit with `fetch` or XHR, not a full page load.
+- A second order that the customer really wants is not tested yet. An app that refuses it can still pass.
 - Simultaneous requests from several users are not tested yet.
 - RaadKit has no server or telemetry. Summaries that Claude reads do go to your model provider, like the rest of your conversation.
 - Whether RaadKit improves Claude's answers has **not been measured yet**. See [evaluation](docs/evaluation.md).

@@ -16,6 +16,7 @@ Corrects results. **Version 0.1.0 could report PASS for an app that stores dupli
 ### Added
 
 - `request.operation` selects one GraphQL operation. GraphQL queries are no longer treated as writes.
+- Reports and docs now say what a PASS leaves out: whether a second order that the customer really wants is still accepted. Thanks to [@Kantorcodes](https://x.com/Kantorcodes) for the question that led to this.
 - When one submit sends several different requests that all match, the result is BLOCKED with `AMBIGUOUS_REQUEST` instead of a guess. When matching requests never stop, it is not a PASS (`NEVER_QUIET`).
 
 ### Changed

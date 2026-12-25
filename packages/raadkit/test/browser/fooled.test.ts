@@ -139,6 +139,7 @@ describe('late writes', () => {
     const r = await run(background('{key:crypto.randomUUID()}'), { quietMs: 'default' });
     expect(r.status, r.reason).toBe('PASS');
     expect(r.trials[0]!.notes.join()).toContain('recovered by itself');
+    expect(r.limitations.join()).toContain('second order that the customer wants');
   });
   it('does not call it recovery when nothing was sent again', async () => {
     const r = await run(`$('go').onclick=()=>{show('ok');post(order()).catch(()=>{})}`, {}, 'lost-request');

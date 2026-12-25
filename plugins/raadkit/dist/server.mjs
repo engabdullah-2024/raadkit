@@ -37608,6 +37608,7 @@ async function runScenario(input2, options) {
       `The app keeps the ${created} test record${created === 1 ? "" : "s"} created by this run.`,
       watched ? `RaadKit stopped watching after ${watched} s without a matching request. A later retry would not be seen. Raise settled.quietMs if the app retries later.` : "RaadKit did not wait for late retries, because settled.quietMs is 0.",
       ...FAULTS[spec.scenario] && sentInControl > 1 ? [`One submit sent ${sentInControl} matching requests. Only the first was disturbed.`] : [],
+      "This does not check that a second order that the customer wants is still accepted.",
       "Only the browser was observed. Calls the server makes to other systems are not visible.",
       ...code2.tree === null ? ["This project is not in git, so the code version is unknown."] : []
     ]

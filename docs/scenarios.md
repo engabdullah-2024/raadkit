@@ -68,6 +68,7 @@ Each run saves `scenario.json` beside its report. Copy it into the project to ru
 
 ### Not supported yet
 
+- Checking that a second order the customer really wants is still accepted
 - Forms that submit by full page load instead of `fetch` or XHR
 - Flows with several write requests that must all succeed
 - Service workers, which are disabled during tests

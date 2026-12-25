@@ -275,6 +275,7 @@ export async function runScenario(
       ...(FAULTS[spec.scenario] && sentInControl > 1
         ? [`One submit sent ${sentInControl} matching requests. Only the first was disturbed.`]
         : []),
+      'This does not check that a second order that the customer wants is still accepted.',
       'Only the browser was observed. Calls the server makes to other systems are not visible.',
       ...(code.tree === null ? ['This project is not in git, so the code version is unknown.'] : []),
     ],
