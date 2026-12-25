@@ -1,5 +1,5 @@
 name: Release
-# Manual only. The "npm" environment must require a reviewer, so every publish needs approval.
+# Manual only. The "npm" environment requires a reviewer, and npm holds the version until the owner approves it with 2FA.
 on:
   workflow_dispatch:
     inputs:
@@ -20,8 +20,8 @@ jobs:
         env: { VERSION: '${{ inputs.version }}' }
         run: test "$(node -p "require('./packages/raadkit/package.json').version")" = "$VERSION"
       - run: npm install -g npm@latest
-      - run: npm publish --provenance # only possible here: GitHub signs where the package was built
+      - run: npm stage publish --provenance # only possible here: GitHub signs where the package was built
         working-directory: packages/raadkit
-      - name: GitHub release
+      - name: Draft GitHub release, to publish after the approval on npm
         env: { VERSION: '${{ inputs.version }}', GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "v$VERSION" --title "v$VERSION" --notes-file CHANGELOG.md
+        run: gh release create "v$VERSION" --draft --title "v$VERSION" --notes-file CHANGELOG.md

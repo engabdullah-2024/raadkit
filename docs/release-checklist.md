@@ -6,10 +6,10 @@ Publishing needs the owner's explicit approval each time.
 
 - [x] Create the public repository `engabdullah-2024/raadkit`
 - [ ] Turn on private vulnerability reporting
-- [ ] Create a GitHub environment named `npm` with yourself as required reviewer
+- [x] Create a GitHub environment named `npm` with yourself as required reviewer
 - [x] Turn on two-factor authentication for npm
 - [x] Publish 0.1.0 from your own computer. This first version has no provenance
-- [ ] Set up trusted publishing on npm for `release.yml`, which adds provenance to later versions
+- [x] Set up trusted publishing on npm for `release.yml` (staged publishing only), which adds provenance to later versions
 
 ## Every release
 
@@ -22,4 +22,5 @@ Publishing needs the owner's explicit approval each time.
 - [ ] README commands and output were run again
 - [ ] After publishing: the Socket badge and scores in the README and on the website match the new version
 - [ ] After the push: `RAADKIT_MARKETPLACE=engabdullah-2024/raadkit pnpm test:install` passes
-- [ ] Owner approves publishing
+- [ ] Owner runs the Release workflow and approves it on GitHub
+- [ ] Owner approves the staged version on npm with 2FA, then publishes the draft GitHub release
