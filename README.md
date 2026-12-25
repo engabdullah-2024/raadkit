@@ -33,7 +33,7 @@ persisted-key    PASS (1)          PASS (1)          PASS (1)          PASS (1)
 
 In every failing case above, the customer saw "Order confirmed". Two common fixes, disabling the button and keeping a key in memory, still allow duplicates.
 
-> **Status:** 0.1.0, an early release. The automated tests pass on Windows, macOS and Linux.
+> **Status:** 0.1.1, an early release. The automated tests pass on Windows, macOS and Linux.
 
 ## Install
 
@@ -77,9 +77,16 @@ Claude reads your code, asks you to confirm test data, writes a scenario and run
 ## Why trust the result
 
 - **Your real server handles the write.** RaadKit drops the response on the way back, then counts what was stored.
+- **It keeps watching.** The count is taken only after no matching request was sent for 3 seconds, so a retry in the background is not missed. You can make it wait longer.
 - **A control run comes first.** If the normal flow is broken, the result is BLOCKED, not FAIL.
 - **The model cannot award a PASS.** Code rejects any verdict that does not cite evidence collected by the tool, for the current version of your code.
 - **A build never proves behavior.** Build and test results support only claims about building and testing.
+
+## A retry or a second order?
+
+RaadKit never guesses what a customer meant. It submits one checkout, drops the reply, and makes the retry itself. So it knows that the two requests are one order, and that two stored records are a defect.
+
+It does not check the opposite mistake yet: an app that refuses a second order the customer really wants. Such an app can pass all four scenarios. Until RaadKit can test this, place the same order twice by hand and count two.
 
 ## In CI
 
@@ -103,6 +110,7 @@ RaadKit has no telemetry and refuses to test anything that is not on your own co
 - **RaadKit cannot tell what your local app is connected to.** If it uses a production database or a live payment provider, a run creates real records there.
 - Your app needs a GET endpoint that returns the stored records.
 - Forms must submit with `fetch` or XHR, not a full page load.
+- A second order that the customer really wants is not tested yet. An app that refuses it can still pass.
 - Simultaneous requests from several users are not tested yet.
 - RaadKit has no server or telemetry. Summaries that Claude reads do go to your model provider, like the rest of your conversation.
 - Whether RaadKit improves Claude's answers has **not been measured yet**. See [evaluation](docs/evaluation.md).

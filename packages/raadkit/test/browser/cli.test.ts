@@ -47,7 +47,7 @@ if(a[0]==='--version')console.log('2.1.357 (Claude Code)');if(a.join(' ')==='plu
 
 describe('cli', () => {
   it('prints version and help', async () => {
-    expect((await cli(['--version'])).out.trim()).toBe('0.1.0');
+    expect((await cli(['--version'])).out.trim()).toBe('0.1.1');
     expect((await cli(['--help'])).out).toMatch(/setup[\s\S]*uninstall[\s\S]*doctor[\s\S]*run[\s\S]*demo/);
   });
   it('uses exit codes 0, 1 and 2', async () => {

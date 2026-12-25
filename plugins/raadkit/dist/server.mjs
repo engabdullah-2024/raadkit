@@ -3613,7 +3613,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
     }
     return propValues;
   });
-  const isObject2 = isObject;
+  const isObject3 = isObject;
   const catchall = def.catchall;
   let value2;
   const memo3 = globalConfig.memoizer;
@@ -3621,7 +3621,7 @@ var $ZodObject = /* @__PURE__ */ $constructor("$ZodObject", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     value2 ?? (value2 = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -3757,7 +3757,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
     return doc.compile();
   };
   let fastpass;
-  const isObject2 = isObject;
+  const isObject3 = isObject;
   const jit = !globalConfig.jitless;
   const allowsEval2 = allowsEval;
   const fastEnabled = jit && allowsEval2.value;
@@ -3766,7 +3766,7 @@ var $ZodObjectJIT = /* @__PURE__ */ $constructor("$ZodObjectJIT", (inst, def) =>
   inst._zod.parse = (payload, ctx) => {
     value2 ?? (value2 = _normalized.value);
     const input2 = payload.value;
-    if (!isObject2(input2)) {
+    if (!isObject3(input2)) {
       payload.issues.push({
         expected: "object",
         code: "invalid_type",
@@ -36414,9 +36414,6 @@ function toError(value2) {
   return value2 instanceof Error ? value2 : new Error(String(value2));
 }
 
-// src/browser/session.ts
-import { createHash } from "node:crypto";
-
 // src/errors.ts
 var RaadError = class extends Error {
   constructor(code2, message, fix) {
@@ -36495,12 +36492,14 @@ var scenarioSchema = external_exports.strictObject({
   submit: selector.describe("Selector of the submit button"),
   request: external_exports.strictObject({
     method: external_exports.enum(["POST", "PUT", "PATCH", "DELETE"]).default("POST"),
-    path: external_exports.string().startsWith("/")
+    path: external_exports.string().startsWith("/"),
+    operation: external_exports.string().regex(/^\w{1,100}$/).optional().describe("GraphQL operation name, when several operations share one path")
   }).describe("The write request to disturb. * matches one path segment, ** matches any"),
   settled: external_exports.strictObject({
     success: selector,
     error: selector,
-    timeoutMs: external_exports.int().min(500).max(6e4).default(1e4)
+    timeoutMs: external_exports.int().min(500).max(6e4).default(1e4),
+    quietMs: external_exports.int().min(0).max(6e4).default(3e3).describe("Keep watching until no matching request was sent for this long, to catch late retries")
   }).describe("Selectors shown after success and after an error"),
   probe: external_exports.strictObject({ get: external_exports.string(), count: external_exports.string().regex(/^\$(\.[\w-]+|\[\d+\])*$/) }).describe("GET endpoint for stored data, and a path such as $.orders to a list or number"),
   expect: external_exports.strictObject({ delta: external_exports.int().min(0).max(100) }).default({ delta: 1 }),
@@ -36538,9 +36537,58 @@ function countAt(body, path) {
   );
 }
 
+// src/browser/payload.ts
+import { createHash } from "node:crypto";
+var KEY_HEADERS = ["idempotency-key", "x-idempotency-key"];
+var KEY_FIELD = /^(x[-_]?)?(idempotency[-_]?(key|token|id)|idempotent[-_]?key|client[-_]?(mutation|request|order|reference)[-_]?id|request[-_]?(id|token|key)|dedupe?(lication)?[-_]?(key|id))$/i;
+var MUTATION = /(?:^|[}\s])mutation\b[^{]*\{/;
+var QUERY = /^\s*(?:(?:query|fragment)\b[^{]*)?\{/;
+var isObject2 = (v) => typeof v === "object" && v !== null;
+function parseBody(request) {
+  const text = request.postData();
+  if (!text || text.length > 1e6) return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return /urlencoded/.test(request.headers()["content-type"] ?? "") ? Object.fromEntries(new URLSearchParams(text)) : null;
+  }
+}
+function findKey(value2, depth = 0) {
+  if (!isObject2(value2) || depth > 4) return null;
+  for (const [name, v] of Object.entries(value2))
+    if (KEY_FIELD.test(name) && (typeof v === "string" || typeof v === "number") && String(v))
+      return String(v);
+  for (const v of Object.values(value2)) {
+    const found = findKey(v, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+function inspect(request) {
+  const body = parseBody(request);
+  const parts = (Array.isArray(body) ? body : [body]).filter(isObject2).map((part) => {
+    const document = typeof part["query"] === "string" ? part["query"] : "";
+    const mutates = MUTATION.test(document);
+    const reads = !mutates && QUERY.test(document);
+    const named = part["operationName"] ?? /\bmutation\s+(\w+)/.exec(document)?.[1];
+    const name = typeof named === "string" && /^\w{1,100}$/.test(named) ? named : null;
+    return { reads, name: name ?? (mutates ? "unnamed mutation" : null) };
+  });
+  const headers = request.headers();
+  const header = KEY_HEADERS.map((h) => headers[h]).find(Boolean);
+  const key = header ?? findKey(body);
+  return {
+    operations: parts.flatMap((p) => p.name && !p.reads ? [p.name] : []),
+    readOnly: parts.length > 0 && parts.every((p) => p.reads),
+    idempotencyKey: key ? createHash("sha256").update(key).digest("hex").slice(0, 8) : null,
+    ...key ? { keyIn: header ? "header" : "body" } : {}
+  };
+}
+
 // src/browser/session.ts
 var pause = (ms) => new Promise((r) => setTimeout(r, ms));
 var STEP_TIMEOUT = 5e3;
+var BUTTON_TIMEOUT = 1e4;
 async function launchBrowser() {
   let chromium;
   try {
@@ -36587,7 +36635,9 @@ var Session = class _Session {
   consoleErrors = [];
   blockedHosts = /* @__PURE__ */ new Set();
   secrets = [];
-  faultTriggered = false;
+  /** The write that the fault was applied to. */
+  disturbed = null;
+  submitted = false;
   inFlight = 0;
   escaped = null;
   static async open(browser, spec, run2, fault) {
@@ -36616,8 +36666,13 @@ var Session = class _Session {
     }));
     return session;
   }
-  isWrite(request) {
-    return request.method() === this.spec.request.method && matchPath(this.spec.request.path, new URL(request.url()).pathname);
+  /** Returns details when this is the kind of write the scenario describes. */
+  asWrite(request) {
+    const { method, path, operation } = this.spec.request;
+    if (request.method() !== method || !matchPath(path, new URL(request.url()).pathname)) return null;
+    const payload = inspect(request);
+    if (operation) return payload.operations.includes(operation) ? payload : null;
+    return payload.readOnly ? null : payload;
   }
   async handle(route) {
     const request = route.request();
@@ -36626,20 +36681,24 @@ var Session = class _Session {
       this.blockedHosts.add(url2.hostname);
       return route.abort("blockedbyclient");
     }
-    if (!this.isWrite(request)) return route.continue();
-    const key = request.headers()["idempotency-key"];
+    const payload = this.asWrite(request);
+    if (!payload) return route.continue();
+    const { operations, idempotencyKey, keyIn } = payload;
     const event = {
       method: request.method(),
       path: url2.pathname,
       outcome: "pending",
       serverStatus: null,
-      idempotencyKey: key ? createHash("sha256").update(key).digest("hex").slice(0, 8) : null
+      idempotencyKey,
+      ...keyIn ? { keyIn } : {},
+      ...operations.length ? { operation: operations.join("+") } : {},
+      ...this.submitted ? {} : { beforeSubmit: true }
     };
     this.writes.push(event);
     this.inFlight++;
     try {
-      const armed = this.fault && !this.faultTriggered;
-      if (armed) this.faultTriggered = true;
+      const armed = this.fault && this.submitted && !this.disturbed;
+      if (armed) this.disturbed = event;
       if (armed && this.fault === "drop-request") {
         event.outcome = "request-dropped";
         return await route.abort("connectionreset");
@@ -36724,14 +36783,45 @@ var Session = class _Session {
       );
     }
   }
-  /** Clicks submit as a user would. Returns false if the button is not usable. */
+  /** Clicks submit as a user would, once the button can be used. Returns false if it never can. */
   async submit(times = 1) {
+    const button = this.page.locator(this.spec.submit);
     try {
-      await this.page.locator(this.spec.submit).click({ clickCount: times, timeout: 3e3 });
+      await button.click({ trial: true, timeout: BUTTON_TIMEOUT });
+      this.submitted = true;
+      await button.click({ clickCount: times, timeout: BUTTON_TIMEOUT });
       return true;
     } catch {
       return false;
     }
+  }
+  /**
+   * Tries again after an error, as a patient user would.
+   * "recovered": the app reached success by itself first. "unavailable": the button is disabled or gone.
+   */
+  async retry() {
+    const button = this.page.locator(this.spec.submit);
+    const deadline = Date.now() + BUTTON_TIMEOUT;
+    while (Date.now() < deadline) {
+      const ready = await button.click({ trial: true, timeout: 1e3 }).then(
+        () => true,
+        () => false
+      );
+      if (await this.screen() === "success") return "recovered";
+      if (!ready) continue;
+      try {
+        await button.click({ timeout: 3e3 });
+        return "sent";
+      } catch {
+      }
+    }
+    const usable = await button.isEnabled({ timeout: 1e3 }).catch(() => false);
+    if (!usable || !await button.isVisible().catch(() => false)) return "unavailable";
+    throw new RaadError(
+      "STEP_FAILED",
+      `Could not click "${this.spec.submit}" again within ${BUTTON_TIMEOUT / 1e3} s, although it looks usable. The retry was not tested.`,
+      "Check whether something covers the button after an error, or run again on a less busy computer."
+    );
   }
   async reload() {
     await this.page.reload({ waitUntil: "load" });
@@ -36759,6 +36849,21 @@ var Session = class _Session {
       "The page showed neither the success nor the error element in time.",
       "Check settled.success and settled.error, or raise settled.timeoutMs. Forms that submit by full page load are not supported yet."
     );
+  }
+  /** Keeps watching for late retries. Returns false if matching requests never stop. */
+  async watch() {
+    const { quietMs, timeoutMs } = this.spec.settled;
+    const deadline = Date.now() + quietMs + timeoutMs;
+    let seen = this.writes.length;
+    let since = Date.now();
+    while (Date.now() - since < quietMs) {
+      if (Date.now() > deadline) return false;
+      await pause(50);
+      if (this.inFlight === 0 && this.writes.length === seen) continue;
+      seen = this.writes.length;
+      since = Date.now();
+    }
+    return true;
   }
   async readProbe() {
     const url2 = await assertLoopback(
@@ -36954,510 +37059,6 @@ function redactDeep(input2, known = []) {
   return input2;
 }
 
-// src/evidence/report.ts
-var cell = (text) => text.replace(/[\r\n]+/g, " ").replace(/[\\|`<>[\]]/g, "\\$&");
-var code = (c) => c.tree ? `commit ${c.commit?.slice(0, 10) ?? "none"}, content ${c.tree.slice(0, 10)}` : "unknown (not in git)";
-var bullets = (items) => items.map((i) => `- ${i}`).join("\n");
-function trialRow(label, t) {
-  const writes = t.writes.map(
-    (w) => `${w.outcome}${w.serverStatus ? ` (server ${w.serverStatus})` : ""}${w.idempotencyKey ? ` key ${w.idempotencyKey}` : ""}`
-  ).join(", then ");
-  return `| ${label} | ${writes || "none"} | ${t.screens.join(", then ") || "none"} | ${t.before} \u2192 ${t.after} | ${cell(t.error ? t.error.message : t.notes.join(" ")) || "none"} |`;
-}
-function runReport(r) {
-  const all = [...r.baseline ? [r.baseline] : [], ...r.trials];
-  const pageText = [...new Set(all.map((t) => t.pageText).filter(Boolean))];
-  const consoleErrors = [...new Set(all.flatMap((t) => t.consoleErrors))].slice(0, 10);
-  const blocked = [...new Set(all.flatMap((t) => t.blockedHosts))];
-  return `# ${r.status}: ${r.scenario}
-
-**Expected:** ${r.expected}
-**Observed:** ${r.observed}
-**Confidence:** ${r.confidence}. ${r.basis}
-${r.reason ? `**Reason:** ${cell(r.reason)}
-` : ""}
-## Trials
-
-| Trial | Write requests | Screen | Stored count | Notes |
-| --- | --- | --- | --- | --- |
-${[r.baseline ? trialRow("Control, no fault", r.baseline) : "", ...r.trials.map((t, i) => trialRow(String(i + 1), t))].filter(Boolean).join("\n")}
-
-Equal key values mean the client reused the same idempotency key.
-${pageText.length ? `
-## Text shown by the app
-
-${bullets(pageText.map(cell))}
-` : ""}${consoleErrors.length ? `
-## Browser console errors
-
-${bullets(consoleErrors.map(cell))}
-` : ""}${blocked.length ? `
-## Blocked hosts
-
-${bullets(blocked.map(cell))}
-` : ""}
-## Reproduce
-
-1. Start the app at ${r.spec.target} with test data.
-2. Run \`npx raadkit run .raadkit/${r.id}/scenario.json --confirm-test-data\`
-
-If the scenario contained personal data, it was redacted in that file and must be filled in again.
-
-## Limitations
-
-${bullets(r.limitations)}
-
-## Origin
-
-Collected by RaadKit ${r.toolVersion} as ${r.id} at ${r.createdAt}. Project ${cell(r.project)}, ${code(r.code)}. ${r.environment.browser}, Node ${r.environment.node}, ${r.environment.os}.
-`;
-}
-function commandReport(r) {
-  return `# ${r.status}: ${r.category}
-
-**Command:** \`${r.command}\`
-**Result:** ${r.basis} ${(r.durationMs / 1e3).toFixed(1)} s.
-
-This supports a claim about ${r.category} only. It says nothing about how the app behaves when it runs.
-
-## Last lines of output
-
-${r.outputTail.split("\n").map((l) => `    ${l}`).join("\n")}
-
-Collected by RaadKit ${r.toolVersion} as ${r.id} at ${r.createdAt}. ${code(r.code)}.
-`;
-}
-function verificationReport(id, verdicts, evidence, now) {
-  const isStale = (v) => v.code.tree !== now.tree;
-  const section = (type, title) => {
-    const items = verdicts.filter((v) => v.type === type);
-    if (!items.length) return "";
-    return `
-## ${title}
-
-| Status | Claim | Proof | Confidence | Evidence |
-| --- | --- | --- | --- | --- |
-${items.map(
-      (v) => `| ${v.status}${isStale(v) ? " (stale)" : ""} | ${cell(v.claim)} | ${v.category} | ${v.confidence} | ${v.evidence.join(", ") || "none"} |`
-    ).join("\n")}
-`;
-  };
-  const counts = /* @__PURE__ */ new Map();
-  for (const v of verdicts) counts.set(v.status, (counts.get(v.status) ?? 0) + 1);
-  const notes = verdicts.filter((v) => v.agentNotes).map((v) => `**${cell(v.claim)}:** ${cell(v.agentNotes)}`);
-  const used = [...new Set(verdicts.flatMap((v) => v.evidence))].map((e) => evidence.get(e)).filter((e) => !!e);
-  const limits = [
-    .../* @__PURE__ */ new Set([
-      ...verdicts.flatMap((v) => v.limitations),
-      ...used.flatMap((e) => e.limitations).filter((l) => !l.startsWith("The app keeps"))
-    ])
-  ];
-  const markdown = `# RaadKit report
-
-${[...counts].map(([s, n]) => `${n} ${s}`).join(", ") || "No verdicts recorded."}
-${verdicts.some(isStale) ? "\n**Some verdicts are stale:** the code changed after they were recorded. Run them again before relying on them.\n" : ""}${section("requirement", "Requirements")}${section("hypothesis", "Causes considered")}${used.length ? `
-## Evidence
-
-${bullets(used.map((e) => `[${e.id}](../${e.id}/report.md): ${e.status}, ${e.kind === "scenario" ? `${e.scenario}. ${e.observed}` : `${e.category} (\`${e.command}\`). ${e.basis}`}`))}
-` : ""}${notes.length ? `
-## Agent notes (reasoning, not proof)
-
-${bullets(notes)}
-` : ""}
-## Limitations
-
-${bullets(limits.length ? limits : ["No evidence was collected."])}
-
-${id}, generated ${(/* @__PURE__ */ new Date()).toISOString()} for ${code(now)}.
-`;
-  return {
-    markdown,
-    json: redactDeep({
-      id,
-      code: now,
-      verdicts: verdicts.map((v) => ({ ...v, stale: isStale(v) })),
-      evidence: used
-    })
-  };
-}
-
-// src/evidence/store.ts
-import { createHash as createHash2, randomBytes } from "node:crypto";
-import { existsSync as existsSync2, lstatSync, mkdirSync as mkdirSync2, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join as join2, resolve as resolve2 } from "node:path";
-var ID = /^(run|cmd|rec|rep)_\d{8}T\d{6}_[a-z0-9]{6}$/;
-function newId(prefix) {
-  const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:]/g, "").slice(0, 15);
-  return `${prefix}_${stamp}_${randomBytes(3).toString("hex")}`;
-}
-var digest = (value2) => createHash2("sha256").update(JSON.stringify(value2)).digest("hex");
-var Store = class {
-  root;
-  constructor(projectDir2) {
-    this.root = join2(resolve2(projectDir2), ".raadkit");
-  }
-  folder(id) {
-    if (!ID.test(id))
-      throw new RaadError(
-        "EVIDENCE_INVALID",
-        `"${id}" is not a valid evidence ID.`,
-        "Copy the ID from a RaadKit result."
-      );
-    for (const path of [this.root, join2(this.root, id)]) {
-      if (existsSync2(path) && lstatSync(path).isSymbolicLink())
-        throw new RaadError(
-          "EVIDENCE_INVALID",
-          `${path} is a symbolic link.`,
-          "Replace it with a normal folder."
-        );
-    }
-    return join2(this.root, id);
-  }
-  /** Creates the folder for a record and returns its path. */
-  open(id) {
-    const folder = this.folder(id);
-    mkdirSync2(folder, { recursive: true, mode: 448 });
-    const ignore = join2(this.root, ".gitignore");
-    if (!existsSync2(ignore))
-      writeFileSync(ignore, "# Evidence stays local unless you decide otherwise.\n*\n");
-    return folder;
-  }
-  save(record2, files = {}) {
-    const folder = this.open(record2.id);
-    const clean = JSON.parse(JSON.stringify(record2));
-    writeFileSync(
-      join2(folder, "record.json"),
-      `${JSON.stringify({ sha256: digest(clean), record: clean }, null, 2)}
-`
-    );
-    for (const [name, text] of Object.entries(files)) writeFileSync(join2(folder, name), text);
-    return folder;
-  }
-  load(id) {
-    const file2 = join2(this.folder(id), "record.json");
-    if (!existsSync2(file2))
-      throw new RaadError(
-        "EVIDENCE_INVALID",
-        `No evidence with ID ${id} in this project.`,
-        "Run the scenario first, or check the ID."
-      );
-    let saved;
-    try {
-      saved = JSON.parse(readFileSync(file2, "utf8"));
-    } catch {
-      throw new RaadError("EVIDENCE_INVALID", `Evidence ${id} cannot be read.`, "Run the scenario again.");
-    }
-    if (digest(saved.record) !== saved.sha256)
-      throw new RaadError(
-        "EVIDENCE_INVALID",
-        `Evidence ${id} was changed after it was collected.`,
-        "Run the scenario again."
-      );
-    return saved.record;
-  }
-  /** Newest first. */
-  list(prefix) {
-    if (!existsSync2(this.root)) return [];
-    return readdirSync(this.root).filter((name) => ID.test(name) && name.startsWith(`${prefix}_`)).sort().reverse();
-  }
-};
-
-// src/version.ts
-var VERSION2 = true ? "0.1.0" : "0.0.0-dev";
-
-// src/engine/run.ts
-var FAULTS = {
-  "happy-path": null,
-  "double-submit": null,
-  "lost-request": "drop-request",
-  "lost-response": "drop-response",
-  "reload-and-retry": "drop-response"
-};
-var DESCRIPTIONS = {
-  "happy-path": "The user submits once and nothing goes wrong.",
-  "lost-response": "The server handles the request, the response is lost, and the user retries after an error.",
-  "lost-request": "The request is lost before it reaches the server, and the user retries after an error.",
-  "double-submit": "The user double-clicks the submit button.",
-  "reload-and-retry": "The server handles the request, the response is lost, and the user reloads the page and submits again."
-};
-async function trial(browser, spec, scenario, shot) {
-  const session = await Session.open(browser, spec, randomBytes2(4).toString("hex"), FAULTS[scenario]);
-  const screens = [];
-  const notes = [];
-  let retried = false;
-  let before = 0;
-  let after = 0;
-  let error62;
-  try {
-    await session.login();
-    await session.goto(spec.target);
-    before = after = await session.probe();
-    await session.prepare();
-    const sent = session.writes.length;
-    if (!await session.submit(scenario === "double-submit" ? 2 : 1))
-      throw new RaadError("STEP_FAILED", `Could not click "${spec.submit}".`, "Check the submit selector.");
-    screens.push(await session.settle(sent));
-    if (FAULTS[scenario] && !session.faultTriggered)
-      throw new RaadError(
-        "FAULT_NOT_TRIGGERED",
-        `No ${spec.request.method} request matched ${spec.request.path}, so nothing was disturbed.`,
-        "Check request.method and request.path against the browser network log."
-      );
-    const first = session.writes[sent];
-    if (FAULTS[scenario] === "drop-response" && (first?.serverStatus ?? 500) >= 400)
-      throw new RaadError(
-        "FAULT_NOT_TRIGGERED",
-        `The server answered the disturbed request with ${first?.serverStatus ?? "no response"}, so nothing was saved before the response was lost.`,
-        "Check the app log, then use valid test data."
-      );
-    if (FAULTS[scenario] && screens[0] === "success")
-      notes.push("The app recovered by itself, so the user did not retry.");
-    if (FAULTS[scenario] && screens[0] === "error") {
-      const already = session.writes.length;
-      if (scenario === "reload-and-retry") {
-        await session.reload();
-        retried = await session.prepare().then(
-          () => session.submit(),
-          () => false
-        );
-      } else retried = await session.submit();
-      if (retried) screens.push(await session.settle(already));
-      else notes.push("The form could not be submitted again.");
-    }
-    after = await session.probe();
-    if (screens.at(-1) === "error" && after > before)
-      notes.push("Data was saved, but the last screen shows an error.");
-    if (shot) await session.screenshot(shot);
-  } catch (e) {
-    error62 = e instanceof RaadError ? { code: e.code, message: e.message, fix: e.fix } : {
-      code: "UNEXPECTED",
-      message: String(e?.message ?? e).slice(0, 300),
-      fix: "Run again. If it repeats, report it with this record."
-    };
-  }
-  const result = {
-    before,
-    after,
-    delta: after - before,
-    screens,
-    retried,
-    notes,
-    writes: session.writes,
-    pageText: await session.pageText().catch(() => ""),
-    consoleErrors: session.consoleErrors,
-    blockedHosts: [...session.blockedHosts],
-    ...shot && !error62 ? { screenshot: basename(shot) } : {},
-    ...error62 ? { error: error62 } : {}
-  };
-  await session.close().catch(() => {
-  });
-  return redactDeep(result, session.secrets);
-}
-var records = (n) => `${n} new record${n === 1 ? "" : "s"}`;
-function conclude(spec, baseline, trials) {
-  const want = spec.expect.delta;
-  if (baseline.error)
-    return {
-      status: "BLOCKED",
-      confidence: "low",
-      basis: "The undisturbed control run did not finish.",
-      observed: "Nothing could be concluded.",
-      reason: `${baseline.error.code}: ${baseline.error.message} Fix: ${baseline.error.fix}`
-    };
-  if (baseline.delta !== want || baseline.screens[0] !== "success")
-    return {
-      status: "BLOCKED",
-      confidence: "low",
-      basis: "The undisturbed control run did not behave as expected.",
-      observed: `Without any fault: ${records(baseline.delta)}, and the screen showed ${baseline.screens[0]}.`,
-      reason: `BASELINE_MISMATCH: expected ${records(want)} and a success screen before adding a fault. Fix: correct expect.delta, the probe or the selectors, or fix the normal flow first.`
-    };
-  const finished = trials.filter((t) => !t.error);
-  const failed = finished.filter((t) => t.delta !== want);
-  const counts = [...new Set(finished.map((t) => t.delta))].map(records).join(" or ");
-  const falseSuccess = failed.some((t) => t.screens.at(-1) === "success") ? " The last screen still showed success." : "";
-  const observed = finished.length ? `${counts} in ${finished.length} of ${trials.length} trials.${falseSuccess}` : "No trial finished.";
-  const agree = failed.length === trials.length || failed.length === 0 && finished.length === trials.length;
-  const confidence = agree && trials.length >= 3 ? "high" : "medium";
-  const basis = `${trials.length} trial${trials.length > 1 ? "s" : ""}${agree ? " with the same outcome" : " with mixed outcomes"}, plus a control run without the fault.`;
-  if (failed.length)
-    return {
-      status: "FAIL",
-      confidence,
-      basis,
-      observed,
-      ...agree ? {} : { reason: `Failed in ${failed.length} of ${trials.length} trials.` }
-    };
-  const broken = trials.find((t) => t.error)?.error;
-  if (broken)
-    return {
-      status: "UNVERIFIED",
-      confidence: "low",
-      basis,
-      observed,
-      reason: `${broken.code}: ${broken.message} Fix: ${broken.fix}`
-    };
-  return { status: "PASS", confidence, basis, observed };
-}
-function fingerprint(spec) {
-  const { scenario: _s, repeat: _r, screenshots: _p, ...shared2 } = spec;
-  return createHash3("sha256").update(JSON.stringify(shared2)).digest("hex").slice(0, 16);
-}
-async function runScenario(input2, options) {
-  const spec = parseScenario(input2);
-  await assertLoopback(spec.target);
-  if (spec.login) await assertLoopback(new URL(spec.login.url, spec.target).href);
-  await assertLoopback(new URL(spec.probe.get, spec.target).href);
-  const store = new Store(options.projectDir);
-  const id = newId("run");
-  const createdAt = (/* @__PURE__ */ new Date()).toISOString();
-  const code2 = await codeState(options.projectDir);
-  const browser = await launchBrowser();
-  const browserVersion = `${browser.browserType().name()} ${browser.version()}`;
-  let baseline;
-  const trials = [];
-  try {
-    const folder2 = store.open(id);
-    baseline = await trial(browser, spec, "happy-path");
-    const healthy = !baseline.error && baseline.delta === spec.expect.delta && baseline.screens[0] === "success";
-    for (let i = 1; healthy && i <= spec.repeat; i++)
-      trials.push(
-        await trial(
-          browser,
-          spec,
-          spec.scenario,
-          spec.screenshots ? join3(folder2, `trial-${i}.png`) : void 0
-        )
-      );
-  } finally {
-    await browser.close();
-  }
-  const created = [baseline, ...trials].reduce((sum, t) => sum + Math.max(0, t.delta), 0);
-  const record2 = {
-    id,
-    origin: "tool",
-    kind: "scenario",
-    category: "runtime",
-    createdAt,
-    toolVersion: VERSION2,
-    project: basename(resolve3(options.projectDir)),
-    code: code2,
-    scenario: spec.scenario,
-    fingerprint: fingerprint(spec),
-    spec: redactDeep(spec),
-    environment: {
-      os: `${process.platform} ${process.arch}`,
-      node: process.version,
-      browser: browserVersion
-    },
-    expected: `${records(spec.expect.delta)} per completed action. ${DESCRIPTIONS[spec.scenario]}`,
-    baseline,
-    trials,
-    ...conclude(spec, baseline, trials),
-    limitations: [
-      "RaadKit cannot tell whether the running app was built from the current code. Restart it after changes.",
-      `The app keeps the ${created} test record${created === 1 ? "" : "s"} created by this run.`,
-      "Only the browser was observed. Calls the server makes to other systems are not visible.",
-      ...code2.tree === null ? ["This project is not in git, so the code version is unknown."] : []
-    ]
-  };
-  const folder = store.save(record2, {
-    "report.md": runReport(record2),
-    "scenario.json": `${JSON.stringify(record2.spec, null, 2)}
-`
-  });
-  return { record: record2, folder };
-}
-
-// src/evidence/command.ts
-import { spawn } from "node:child_process";
-import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:fs";
-import { basename as basename2, join as join4, resolve as resolve4 } from "node:path";
-var LIMIT_MS = 10 * 6e4;
-var ANSI = new RegExp(String.raw`\u001b\[[0-9;?]*[A-Za-z]`, "g");
-function packageManager(dir) {
-  const found = [
-    ["pnpm-lock.yaml", "pnpm"],
-    ["yarn.lock", "yarn"],
-    ["bun.lock", "bun"],
-    ["bun.lockb", "bun"]
-  ].find(([f]) => existsSync3(join4(dir, f)));
-  return found?.[1] ?? "npm";
-}
-async function runScript(projectDir2, script, category) {
-  let scripts;
-  try {
-    scripts = JSON.parse(readFileSync2(join4(projectDir2, "package.json"), "utf8")).scripts ?? {};
-  } catch {
-    throw new RaadError(
-      "INVALID_INPUT",
-      "No readable package.json in this project.",
-      "Open Claude Code in the folder that contains package.json."
-    );
-  }
-  if (!/^[\w:.-]+$/.test(script) || !Object.hasOwn(scripts, script))
-    throw new RaadError(
-      "INVALID_INPUT",
-      `package.json has no script named "${script}".`,
-      `Choose one of: ${Object.keys(scripts).join(", ") || "none defined"}.`
-    );
-  const manager = packageManager(projectDir2);
-  const command = `${manager} run ${script}`;
-  const code2 = await codeState(projectDir2);
-  const start = Date.now();
-  let output2 = "";
-  const exitCode = await new Promise((done, fail) => {
-    const options = {
-      cwd: projectDir2,
-      windowsHide: true,
-      stdio: ["ignore", "pipe", "pipe"],
-      timeout: LIMIT_MS
-    };
-    const child = process.platform === "win32" ? spawn(command, { ...options, shell: true }) : spawn(manager, ["run", script], options);
-    const add = (chunk) => {
-      output2 = (output2 + chunk.toString()).slice(-2e4);
-    };
-    child.stdout.on("data", add);
-    child.stderr.on("data", add);
-    child.on(
-      "error",
-      () => fail(
-        new RaadError(
-          "COMMAND_FAILED",
-          `Could not start ${manager}.`,
-          `Install ${manager} or check your PATH.`
-        )
-      )
-    );
-    child.on("close", done);
-  });
-  const status = exitCode === 0 ? "PASS" : exitCode === null ? "BLOCKED" : "FAIL";
-  const record2 = {
-    id: newId("cmd"),
-    origin: "tool",
-    kind: "command",
-    category,
-    command,
-    exitCode,
-    status,
-    code: code2,
-    confidence: "high",
-    basis: exitCode === null ? "Stopped before it finished." : `Exit code ${exitCode}.`,
-    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
-    toolVersion: VERSION2,
-    project: basename2(resolve4(projectDir2)),
-    durationMs: Date.now() - start,
-    outputTail: redact(output2.replace(ANSI, "").trimEnd().split("\n").slice(-40).join("\n")),
-    limitations: [
-      `The label "${category}" was chosen by the agent. The script itself decides what is really checked.`
-    ]
-  };
-  return { record: record2, folder: new Store(projectDir2).save(record2, { "report.md": commandReport(record2) }) };
-}
-
-// src/evidence/record.ts
-import { join as join5 } from "node:path";
-
 // src/evidence/types.ts
 var COMMAND_CATEGORIES = ["build", "typecheck", "test", "lint"];
 
@@ -37481,6 +37082,7 @@ var claimSchema = external_exports.strictObject({
   notes: external_exports.string().max(2e3).optional().describe("Your own reasoning. Stored as an agent statement, never as proof")
 });
 var reject = (message, fix) => new RaadError("EVIDENCE_REQUIRED", message, fix);
+var missedLateWrites = (toolVersion) => toolVersion === "0.1.0";
 var sameCode = (a, b) => a.tree === b.tree;
 function judge(input2, evidence, current) {
   const { type, status, notes, category } = claimSchema.parse(input2);
@@ -37488,6 +37090,14 @@ function judge(input2, evidence, current) {
     throw reject(
       "Evidence must be collected by RaadKit.",
       "Cite IDs returned by raadkit_run or raadkit_script."
+    );
+  const outdated = evidence.find(
+    (e) => e.kind === "scenario" && e.status === "PASS" && missedLateWrites(e.toolVersion)
+  );
+  if (outdated && (status === "PASS" || status === "supported"))
+    throw reject(
+      `${outdated.id} passed with RaadKit 0.1.0, which could miss some duplicates.`,
+      "Run the scenario again with this version."
     );
   const isHypothesisStatus = ["supported", "eliminated", "unresolved"].includes(status);
   if (isHypothesisStatus !== (type === "hypothesis"))
@@ -37595,7 +37205,543 @@ function judgeHypothesis(status, evidence, notes) {
   };
 }
 
+// src/evidence/report.ts
+var cell = (text) => text.replace(/[\r\n]+/g, " ").replace(/[\\|`<>[\]]/g, "\\$&");
+var code = (c) => c.tree ? `commit ${c.commit?.slice(0, 10) ?? "none"}, content ${c.tree.slice(0, 10)}` : "unknown (not in git)";
+var bullets = (items) => items.map((i) => `- ${i}`).join("\n");
+function trialRow(label, t) {
+  const writes = t.writes.map(
+    (w) => `${w.outcome}${w.serverStatus ? ` (server ${w.serverStatus})` : ""}${w.idempotencyKey ? ` key ${w.idempotencyKey}` : ""}${w.beforeSubmit ? " before the submit" : ""}`
+  ).join(", then ");
+  return `| ${label} | ${writes || "none"} | ${t.screens.join(", then ") || "none"} | ${t.before} \u2192 ${t.after} | ${cell(t.error ? t.error.message : t.notes.join(" ")) || "none"} |`;
+}
+function runReport(r) {
+  const all = [...r.baseline ? [r.baseline] : [], ...r.trials];
+  const pageText = [...new Set(all.map((t) => t.pageText).filter(Boolean))];
+  const consoleErrors = [...new Set(all.flatMap((t) => t.consoleErrors))].slice(0, 10);
+  const blocked = [...new Set(all.flatMap((t) => t.blockedHosts))];
+  return `# ${r.status}: ${r.scenario}
+
+**Expected:** ${r.expected}
+**Observed:** ${r.observed}
+**Confidence:** ${r.confidence}. ${r.basis}
+${r.reason ? `**Reason:** ${cell(r.reason)}
+` : ""}
+## Trials
+
+| Trial | Write requests | Screen | Stored count | Notes |
+| --- | --- | --- | --- | --- |
+${[r.baseline ? trialRow("Control, no fault", r.baseline) : "", ...r.trials.map((t, i) => trialRow(String(i + 1), t))].filter(Boolean).join("\n")}
+
+Equal key values mean the client sent the same idempotency key again. RaadKit looks for keys under common names in the headers and the body, so a request without one here may still carry a key under another name.
+${pageText.length ? `
+## Text shown by the app
+
+${bullets(pageText.map(cell))}
+` : ""}${consoleErrors.length ? `
+## Browser console errors
+
+${bullets(consoleErrors.map(cell))}
+` : ""}${blocked.length ? `
+## Blocked hosts
+
+${bullets(blocked.map(cell))}
+` : ""}
+## Reproduce
+
+1. Start the app at ${r.spec.target} with test data.
+2. Run \`npx raadkit run .raadkit/${r.id}/scenario.json --confirm-test-data\`
+
+If the scenario contained personal data, it was redacted in that file and must be filled in again.
+
+## Limitations
+
+${bullets(r.limitations)}
+
+## Origin
+
+Collected by RaadKit ${r.toolVersion} as ${r.id} at ${r.createdAt}. Project ${cell(r.project)}, ${code(r.code)}. ${r.environment.browser}, Node ${r.environment.node}, ${r.environment.os}.
+`;
+}
+function commandReport(r) {
+  return `# ${r.status}: ${r.category}
+
+**Command:** \`${r.command}\`
+**Result:** ${r.basis} ${(r.durationMs / 1e3).toFixed(1)} s.
+
+This supports a claim about ${r.category} only. It says nothing about how the app behaves when it runs.
+
+## Last lines of output
+
+${r.outputTail.split("\n").map((l) => `    ${l}`).join("\n")}
+
+Collected by RaadKit ${r.toolVersion} as ${r.id} at ${r.createdAt}. ${code(r.code)}.
+`;
+}
+function verificationReport(id, verdicts, evidence, now) {
+  const isStale = (v) => v.code.tree !== now.tree || (v.status === "PASS" || v.status === "supported") && v.category === "runtime" && missedLateWrites(v.toolVersion);
+  const section = (type, title) => {
+    const items = verdicts.filter((v) => v.type === type);
+    if (!items.length) return "";
+    return `
+## ${title}
+
+| Status | Claim | Proof | Confidence | Evidence |
+| --- | --- | --- | --- | --- |
+${items.map(
+      (v) => `| ${v.status}${isStale(v) ? " (stale)" : ""} | ${cell(v.claim)} | ${v.category} | ${v.confidence} | ${v.evidence.join(", ") || "none"} |`
+    ).join("\n")}
+`;
+  };
+  const counts = /* @__PURE__ */ new Map();
+  for (const v of verdicts) counts.set(v.status, (counts.get(v.status) ?? 0) + 1);
+  const notes = verdicts.filter((v) => v.agentNotes).map((v) => `**${cell(v.claim)}:** ${cell(v.agentNotes)}`);
+  const used = [...new Set(verdicts.flatMap((v) => v.evidence))].map((e) => evidence.get(e)).filter((e) => !!e);
+  const limits = [
+    .../* @__PURE__ */ new Set([
+      ...verdicts.flatMap((v) => v.limitations),
+      ...used.flatMap((e) => e.limitations).filter((l) => !l.startsWith("The app keeps"))
+    ])
+  ];
+  const markdown = `# RaadKit report
+
+${[...counts].map(([s, n]) => `${n} ${s}`).join(", ") || "No verdicts recorded."}
+${verdicts.some(isStale) ? "\n**Some verdicts are stale:** the code changed after they were recorded, or RaadKit 0.1.0 recorded them, which could miss duplicates. Run them again before relying on them.\n" : ""}${section("requirement", "Requirements")}${section("hypothesis", "Causes considered")}${used.length ? `
+## Evidence
+
+${bullets(used.map((e) => `[${e.id}](../${e.id}/report.md): ${e.status}, ${e.kind === "scenario" ? `${e.scenario}. ${e.observed}` : `${e.category} (\`${e.command}\`). ${e.basis}`}`))}
+` : ""}${notes.length ? `
+## Agent notes (reasoning, not proof)
+
+${bullets(notes)}
+` : ""}
+## Limitations
+
+${bullets(limits.length ? limits : ["No evidence was collected."])}
+
+${id}, generated ${(/* @__PURE__ */ new Date()).toISOString()} for ${code(now)}.
+`;
+  return {
+    markdown,
+    json: redactDeep({
+      id,
+      code: now,
+      verdicts: verdicts.map((v) => ({ ...v, stale: isStale(v) })),
+      evidence: used
+    })
+  };
+}
+
+// src/evidence/store.ts
+import { createHash as createHash2, randomBytes } from "node:crypto";
+import { existsSync as existsSync2, lstatSync, mkdirSync as mkdirSync2, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join as join2, resolve as resolve2 } from "node:path";
+var ID = /^(run|cmd|rec|rep)_\d{8}T\d{6}_[a-z0-9]{6}$/;
+function newId(prefix) {
+  const stamp = (/* @__PURE__ */ new Date()).toISOString().replace(/[-:]/g, "").slice(0, 15);
+  return `${prefix}_${stamp}_${randomBytes(3).toString("hex")}`;
+}
+var digest = (value2) => createHash2("sha256").update(JSON.stringify(value2)).digest("hex");
+var Store = class {
+  root;
+  constructor(projectDir2) {
+    this.root = join2(resolve2(projectDir2), ".raadkit");
+  }
+  folder(id) {
+    if (!ID.test(id))
+      throw new RaadError(
+        "EVIDENCE_INVALID",
+        `"${id}" is not a valid evidence ID.`,
+        "Copy the ID from a RaadKit result."
+      );
+    for (const path of [this.root, join2(this.root, id)]) {
+      if (existsSync2(path) && lstatSync(path).isSymbolicLink())
+        throw new RaadError(
+          "EVIDENCE_INVALID",
+          `${path} is a symbolic link.`,
+          "Replace it with a normal folder."
+        );
+    }
+    return join2(this.root, id);
+  }
+  /** Creates the folder for a record and returns its path. */
+  open(id) {
+    const folder = this.folder(id);
+    mkdirSync2(folder, { recursive: true, mode: 448 });
+    const ignore = join2(this.root, ".gitignore");
+    if (!existsSync2(ignore))
+      writeFileSync(ignore, "# Evidence stays local unless you decide otherwise.\n*\n");
+    return folder;
+  }
+  save(record2, files = {}) {
+    const folder = this.open(record2.id);
+    const clean = JSON.parse(JSON.stringify(record2));
+    writeFileSync(
+      join2(folder, "record.json"),
+      `${JSON.stringify({ sha256: digest(clean), record: clean }, null, 2)}
+`
+    );
+    for (const [name, text] of Object.entries(files)) writeFileSync(join2(folder, name), text);
+    return folder;
+  }
+  load(id) {
+    const file2 = join2(this.folder(id), "record.json");
+    if (!existsSync2(file2))
+      throw new RaadError(
+        "EVIDENCE_INVALID",
+        `No evidence with ID ${id} in this project.`,
+        "Run the scenario first, or check the ID."
+      );
+    let saved;
+    try {
+      saved = JSON.parse(readFileSync(file2, "utf8"));
+    } catch {
+      throw new RaadError("EVIDENCE_INVALID", `Evidence ${id} cannot be read.`, "Run the scenario again.");
+    }
+    if (digest(saved.record) !== saved.sha256)
+      throw new RaadError(
+        "EVIDENCE_INVALID",
+        `Evidence ${id} was changed after it was collected.`,
+        "Run the scenario again."
+      );
+    return saved.record;
+  }
+  /** Newest first. */
+  list(prefix) {
+    if (!existsSync2(this.root)) return [];
+    return readdirSync(this.root).filter((name) => ID.test(name) && name.startsWith(`${prefix}_`)).sort().reverse();
+  }
+};
+
+// src/version.ts
+var VERSION2 = true ? "0.1.1" : "0.0.0-dev";
+
+// src/engine/run.ts
+var FAULTS = {
+  "happy-path": null,
+  "double-submit": null,
+  "lost-request": "drop-request",
+  "lost-response": "drop-response",
+  "reload-and-retry": "drop-response"
+};
+var DESCRIPTIONS = {
+  "happy-path": "The user submits once and nothing goes wrong.",
+  "lost-response": "The server handles the request, the response is lost, and the user retries after an error.",
+  "lost-request": "The request is lost before it reaches the server, and the user retries after an error.",
+  "double-submit": "The user double-clicks the submit button.",
+  "reload-and-retry": "The server handles the request, the response is lost, and the user reloads the page and submits again."
+};
+var afterSubmit = (writes) => writes.filter((w) => !w.beforeSubmit);
+async function trial(browser, spec, scenario, shot) {
+  const session = await Session.open(browser, spec, randomBytes2(4).toString("hex"), FAULTS[scenario]);
+  const screens = [];
+  const notes = [];
+  let retried = false;
+  let before = 0;
+  let after = 0;
+  let error62;
+  try {
+    await session.login();
+    await session.goto(spec.target);
+    before = after = await session.probe();
+    await session.prepare();
+    const sent = session.writes.length;
+    if (!await session.submit(scenario === "double-submit" ? 2 : 1))
+      throw new RaadError(
+        "STEP_FAILED",
+        `Could not click "${spec.submit}" within 10 s.`,
+        "Check the submit selector, and that nothing covers the button or keeps it disabled."
+      );
+    screens.push(await session.settle(sent));
+    if (FAULTS[scenario] && !session.disturbed) await session.watch();
+    if (FAULTS[scenario] && !session.disturbed)
+      throw new RaadError(
+        "FAULT_NOT_TRIGGERED",
+        `No ${spec.request.method} request matched ${spec.request.path}${spec.request.operation ? ` with the operation ${spec.request.operation}` : ""} after the submit, so nothing was disturbed.`,
+        "Check request.method, request.path and request.operation against the browser network log."
+      );
+    const status = session.disturbed?.serverStatus ?? null;
+    if (FAULTS[scenario] === "drop-response" && (status ?? 500) >= 400)
+      throw new RaadError(
+        "FAULT_NOT_TRIGGERED",
+        `The server answered the disturbed request with ${status ?? "no response"}, so nothing was saved before the response was lost.`,
+        "Check the app log, then use valid test data."
+      );
+    if (FAULTS[scenario] && screens[0] === "error") {
+      if (scenario === "reload-and-retry") await session.reload();
+      const ready = scenario !== "reload-and-retry" || await session.prepare().then(
+        () => true,
+        () => false
+      );
+      const already = session.writes.length;
+      const outcome = ready ? await session.retry() : "unavailable";
+      retried = outcome === "sent";
+      if (retried) screens.push(await session.settle(already));
+      else
+        notes.push(
+          outcome === "recovered" ? "The app recovered by itself, so the user did not retry." : "The form could not be submitted again, so no retry was sent."
+        );
+    }
+    const quiet = await session.watch();
+    const last = await session.screen();
+    if (last && last !== screens.at(-1)) screens.push(last);
+    if (FAULTS[scenario] && screens[0] === "success")
+      notes.push(
+        session.writes.at(-1) === session.disturbed ? "The screen showed success, although the app never received an answer." : "The app recovered by itself, so the user did not retry."
+      );
+    after = await session.probe();
+    if (!quiet && after - before === spec.expect.delta)
+      throw new RaadError(
+        "NEVER_QUIET",
+        `Requests that match ${spec.request.path} never stopped, so the stored count may not be final.`,
+        "Make request.path or request.operation match only the submitted write."
+      );
+    if (scenario === "happy-path" && FAULTS[spec.scenario]) {
+      const names = new Set(afterSubmit(session.writes).map((w) => w.operation ?? w.path));
+      if (names.size > 1)
+        throw new RaadError(
+          "AMBIGUOUS_REQUEST",
+          `One submit sent different requests that all match: ${[...names].join(", ")}. RaadKit cannot tell which one to disturb.`,
+          "Name the one that stores the data, with a narrower request.path or with request.operation for GraphQL."
+        );
+    }
+    if (screens.at(-1) === "error" && after > before)
+      notes.push("Data was saved, but the last screen shows an error.");
+    if (shot) await session.screenshot(shot);
+  } catch (e) {
+    error62 = e instanceof RaadError ? { code: e.code, message: e.message, fix: e.fix } : {
+      code: "UNEXPECTED",
+      message: String(e?.message ?? e).slice(0, 300),
+      fix: "Run again. If it repeats, report it with this record."
+    };
+  }
+  const result = {
+    before,
+    after,
+    delta: after - before,
+    screens,
+    retried,
+    notes,
+    writes: session.writes,
+    pageText: await session.pageText().catch(() => ""),
+    consoleErrors: session.consoleErrors,
+    blockedHosts: [...session.blockedHosts],
+    ...shot && !error62 ? { screenshot: basename(shot) } : {},
+    ...error62 ? { error: error62 } : {}
+  };
+  await session.close().catch(() => {
+  });
+  return redactDeep(result, session.secrets);
+}
+var records = (n) => `${n} new record${n === 1 ? "" : "s"}`;
+function conclude(spec, baseline, trials) {
+  const want = spec.expect.delta;
+  if (baseline.error)
+    return {
+      status: "BLOCKED",
+      confidence: "low",
+      basis: "The undisturbed control run did not finish.",
+      observed: "Nothing could be concluded.",
+      reason: `${baseline.error.code}: ${baseline.error.message} Fix: ${baseline.error.fix}`
+    };
+  if (baseline.delta !== want || baseline.screens[0] !== "success")
+    return {
+      status: "BLOCKED",
+      confidence: "low",
+      basis: "The undisturbed control run did not behave as expected.",
+      observed: `Without any fault: ${records(baseline.delta)}, and the screen showed ${baseline.screens[0]}.`,
+      reason: `BASELINE_MISMATCH: expected ${records(want)} and a success screen before adding a fault. Fix: correct expect.delta, the probe or the selectors, or fix the normal flow first.`
+    };
+  const finished = trials.filter((t) => !t.error);
+  const failed = finished.filter((t) => t.delta !== want);
+  const counts = [...new Set(finished.map((t) => t.delta))].map(records).join(" or ");
+  const falseSuccess = failed.some((t) => t.screens.at(-1) === "success") ? " The last screen still showed success." : "";
+  const observed = finished.length ? `${counts} in ${finished.length} of ${trials.length} trials.${falseSuccess}` : "No trial finished.";
+  const agree = failed.length === trials.length || failed.length === 0 && finished.length === trials.length;
+  const confidence = agree && trials.length >= 3 ? "high" : "medium";
+  const basis = `${trials.length} trial${trials.length > 1 ? "s" : ""}${agree ? " with the same outcome" : " with mixed outcomes"}, plus a control run without the fault.`;
+  if (failed.length)
+    return {
+      status: "FAIL",
+      confidence,
+      basis,
+      observed,
+      ...agree ? {} : { reason: `Failed in ${failed.length} of ${trials.length} trials.` }
+    };
+  const broken = trials.find((t) => t.error)?.error;
+  if (broken)
+    return {
+      status: "UNVERIFIED",
+      confidence: "low",
+      basis,
+      observed,
+      reason: `${broken.code}: ${broken.message} Fix: ${broken.fix}`
+    };
+  return { status: "PASS", confidence, basis, observed };
+}
+function fingerprint(spec) {
+  const { scenario: _s, repeat: _r, screenshots: _p, ...shared2 } = spec;
+  return createHash3("sha256").update(JSON.stringify(shared2)).digest("hex").slice(0, 16);
+}
+async function runScenario(input2, options) {
+  const spec = parseScenario(input2);
+  await assertLoopback(spec.target);
+  if (spec.login) await assertLoopback(new URL(spec.login.url, spec.target).href);
+  await assertLoopback(new URL(spec.probe.get, spec.target).href);
+  const store = new Store(options.projectDir);
+  const id = newId("run");
+  const createdAt = (/* @__PURE__ */ new Date()).toISOString();
+  const code2 = await codeState(options.projectDir);
+  const browser = await launchBrowser();
+  const browserVersion = `${browser.browserType().name()} ${browser.version()}`;
+  let baseline;
+  const trials = [];
+  try {
+    const folder2 = store.open(id);
+    baseline = await trial(browser, spec, "happy-path");
+    const healthy = !baseline.error && baseline.delta === spec.expect.delta && baseline.screens[0] === "success";
+    for (let i = 1; healthy && i <= spec.repeat; i++)
+      trials.push(
+        await trial(
+          browser,
+          spec,
+          spec.scenario,
+          spec.screenshots ? join3(folder2, `trial-${i}.png`) : void 0
+        )
+      );
+  } finally {
+    await browser.close();
+  }
+  const sentInControl = afterSubmit(baseline.writes).length;
+  const watched = spec.settled.quietMs / 1e3;
+  const created = [baseline, ...trials].reduce((sum, t) => sum + Math.max(0, t.delta), 0);
+  const record2 = {
+    id,
+    origin: "tool",
+    kind: "scenario",
+    category: "runtime",
+    createdAt,
+    toolVersion: VERSION2,
+    project: basename(resolve3(options.projectDir)),
+    code: code2,
+    scenario: spec.scenario,
+    fingerprint: fingerprint(spec),
+    spec: redactDeep(spec),
+    environment: {
+      os: `${process.platform} ${process.arch}`,
+      node: process.version,
+      browser: browserVersion
+    },
+    expected: `${records(spec.expect.delta)} per completed action. ${DESCRIPTIONS[spec.scenario]}`,
+    baseline,
+    trials,
+    ...conclude(spec, baseline, trials),
+    limitations: [
+      "RaadKit cannot tell whether the running app was built from the current code. Restart it after changes.",
+      `The app keeps the ${created} test record${created === 1 ? "" : "s"} created by this run.`,
+      watched ? `RaadKit stopped watching after ${watched} s without a matching request. A later retry would not be seen. Raise settled.quietMs if the app retries later.` : "RaadKit did not wait for late retries, because settled.quietMs is 0.",
+      ...FAULTS[spec.scenario] && sentInControl > 1 ? [`One submit sent ${sentInControl} matching requests. Only the first was disturbed.`] : [],
+      "This does not check that a second order that the customer wants is still accepted.",
+      "Only the browser was observed. Calls the server makes to other systems are not visible.",
+      ...code2.tree === null ? ["This project is not in git, so the code version is unknown."] : []
+    ]
+  };
+  const folder = store.save(record2, {
+    "report.md": runReport(record2),
+    "scenario.json": `${JSON.stringify(record2.spec, null, 2)}
+`
+  });
+  return { record: record2, folder };
+}
+
+// src/evidence/command.ts
+import { spawn } from "node:child_process";
+import { existsSync as existsSync3, readFileSync as readFileSync2 } from "node:fs";
+import { basename as basename2, join as join4, resolve as resolve4 } from "node:path";
+var LIMIT_MS = 10 * 6e4;
+var ANSI = new RegExp(String.raw`\u001b\[[0-9;?]*[A-Za-z]`, "g");
+function packageManager(dir) {
+  const found = [
+    ["pnpm-lock.yaml", "pnpm"],
+    ["yarn.lock", "yarn"],
+    ["bun.lock", "bun"],
+    ["bun.lockb", "bun"]
+  ].find(([f]) => existsSync3(join4(dir, f)));
+  return found?.[1] ?? "npm";
+}
+async function runScript(projectDir2, script, category) {
+  let scripts;
+  try {
+    scripts = JSON.parse(readFileSync2(join4(projectDir2, "package.json"), "utf8")).scripts ?? {};
+  } catch {
+    throw new RaadError(
+      "INVALID_INPUT",
+      "No readable package.json in this project.",
+      "Open Claude Code in the folder that contains package.json."
+    );
+  }
+  if (!/^[\w:.-]+$/.test(script) || !Object.hasOwn(scripts, script))
+    throw new RaadError(
+      "INVALID_INPUT",
+      `package.json has no script named "${script}".`,
+      `Choose one of: ${Object.keys(scripts).join(", ") || "none defined"}.`
+    );
+  const manager = packageManager(projectDir2);
+  const command = `${manager} run ${script}`;
+  const code2 = await codeState(projectDir2);
+  const start = Date.now();
+  let output2 = "";
+  const exitCode = await new Promise((done, fail) => {
+    const options = {
+      cwd: projectDir2,
+      windowsHide: true,
+      stdio: ["ignore", "pipe", "pipe"],
+      timeout: LIMIT_MS
+    };
+    const child = process.platform === "win32" ? spawn(command, { ...options, shell: true }) : spawn(manager, ["run", script], options);
+    const add = (chunk) => {
+      output2 = (output2 + chunk.toString()).slice(-2e4);
+    };
+    child.stdout.on("data", add);
+    child.stderr.on("data", add);
+    child.on(
+      "error",
+      () => fail(
+        new RaadError(
+          "COMMAND_FAILED",
+          `Could not start ${manager}.`,
+          `Install ${manager} or check your PATH.`
+        )
+      )
+    );
+    child.on("close", done);
+  });
+  const status = exitCode === 0 ? "PASS" : exitCode === null ? "BLOCKED" : "FAIL";
+  const record2 = {
+    id: newId("cmd"),
+    origin: "tool",
+    kind: "command",
+    category,
+    command,
+    exitCode,
+    status,
+    code: code2,
+    confidence: "high",
+    basis: exitCode === null ? "Stopped before it finished." : `Exit code ${exitCode}.`,
+    createdAt: (/* @__PURE__ */ new Date()).toISOString(),
+    toolVersion: VERSION2,
+    project: basename2(resolve4(projectDir2)),
+    durationMs: Date.now() - start,
+    outputTail: redact(output2.replace(ANSI, "").trimEnd().split("\n").slice(-40).join("\n")),
+    limitations: [
+      `The label "${category}" was chosen by the agent. The script itself decides what is really checked.`
+    ]
+  };
+  return { record: record2, folder: new Store(projectDir2).save(record2, { "report.md": commandReport(record2) }) };
+}
+
 // src/evidence/record.ts
+import { join as join5 } from "node:path";
 async function recordClaim(projectDir2, input2) {
   const store = new Store(projectDir2);
   const claim2 = claimSchema.parse(input2);
@@ -37668,7 +37814,7 @@ var answer = async (work) => {
 function runSummary(r, report) {
   const example = r.trials.find((t) => t.delta !== r.spec.expect.delta) ?? r.trials[0];
   const writes = example?.writes.map(
-    (w) => `${w.outcome}${w.serverStatus ? `/${w.serverStatus}` : ""}${w.idempotencyKey ? ` key=${w.idempotencyKey}` : " no-key"}`
+    (w) => `${w.outcome}${w.serverStatus ? `/${w.serverStatus}` : ""}${w.idempotencyKey ? ` key=${w.idempotencyKey}(${w.keyIn ?? "header"})` : " key-not-seen"}${w.operation ? ` ${w.operation}` : ""}${w.beforeSubmit ? " before-submit" : ""}`
   ).join(" -> ");
   return [
     `${r.status} ${r.scenario} (${r.id}, confidence ${r.confidence})`,

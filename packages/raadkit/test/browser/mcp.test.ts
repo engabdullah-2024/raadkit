@@ -103,7 +103,8 @@ describe('investigation through MCP', () => {
     const [fail, pass] = [...out.text.matchAll(/run_\w+?_\w{6}/g)]
       .map((m) => m[0])
       .filter((v, i, a) => a.indexOf(v) === i);
-    expect(out.text).toMatch(/FAIL[\s\S]*PASS/);
+    // Anchored, because error codes such as STEP_FAILED also contain FAIL.
+    expect(out.text).toMatch(/^FAIL lost-response[\s\S]*^PASS lost-request/m);
 
     const claim = 'One order per checkout';
     expect(await s.call('raadkit_record', { type: 'requirement', claim, status: 'PASS' })).toMatchObject({

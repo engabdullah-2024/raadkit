@@ -50,6 +50,11 @@ export const scenarioSchema = z.strictObject({
     .strictObject({
       method: z.enum(['POST', 'PUT', 'PATCH', 'DELETE']).default('POST'),
       path: z.string().startsWith('/'),
+      operation: z
+        .string()
+        .regex(/^\w{1,100}$/)
+        .optional()
+        .describe('GraphQL operation name, when several operations share one path'),
     })
     .describe('The write request to disturb. * matches one path segment, ** matches any'),
   settled: z
@@ -57,6 +62,12 @@ export const scenarioSchema = z.strictObject({
       success: selector,
       error: selector,
       timeoutMs: z.int().min(500).max(60_000).default(10_000),
+      quietMs: z
+        .int()
+        .min(0)
+        .max(60_000)
+        .default(3_000)
+        .describe('Keep watching until no matching request was sent for this long, to catch late retries'),
     })
     .describe('Selectors shown after success and after an error'),
   probe: z
