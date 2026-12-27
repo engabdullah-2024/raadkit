@@ -25,7 +25,7 @@ describe('signs of a live system', () => {
   });
   it.each([
     ['postgres://u:p@db.example.com:5432/shop', true],
-    ['mongodb+srv://u:p%40x@cluster0.abc.mongodb.net/shop', true],
+    ['mongodb+srv://u:p%40x@cluster0.example.com/shop', true],
     ['postgres://u:p@localhost:5432/shop', false],
     ['mongodb://127.0.0.1:27017/shop', false],
     ['mysql://root@db/shop', false], // a container name
