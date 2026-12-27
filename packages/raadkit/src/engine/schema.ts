@@ -7,6 +7,12 @@ export const SCENARIOS = [
   'lost-request',
   'double-submit',
   'reload-and-retry',
+  'slow-response',
+  'client-timeout',
+  'server-error',
+  'error-after-save',
+  'offline-reconnect',
+  'order-again',
 ] as const;
 export type ScenarioName = (typeof SCENARIOS)[number];
 
@@ -68,17 +74,55 @@ export const scenarioSchema = z.strictObject({
         .max(60_000)
         .default(3_000)
         .describe('Keep watching until no matching request was sent for this long, to catch late retries'),
+      giveUpMs: z
+        .int()
+        .min(500)
+        .max(120_000)
+        .default(35_000)
+        .describe('client-timeout only: how long to wait for the app to give up'),
     })
     .describe('Selectors shown after success and after an error'),
   probe: z
-    .strictObject({ get: z.string(), count: z.string().regex(/^\$(\.[\w-]+|\[\d+\])*$/) })
-    .describe('GET endpoint for stored data, and a path such as $.orders to a list or number'),
-  expect: z.strictObject({ delta: z.int().min(0).max(100) }).default({ delta: 1 }),
+    .union([
+      z.strictObject({
+        get: z.string(),
+        count: z.string().regex(/^\$(\.[\w-]+|\[\d+\])*$/),
+      }),
+      z
+        .strictObject({
+          page: z.string(),
+          rows: selector.describe('Matches one element per stored record'),
+          text: z.string().min(1).max(500).optional().describe('Count only rows that contain this text'),
+          ready: selector.optional().describe('Visible once the list has finished loading'),
+        })
+        .refine((p) => `${p.page}${p.text ?? ''}`.includes('{{run}}'), {
+          message: 'Put {{run}} in page or text, so that only records from this trial are counted',
+        }),
+    ])
+    .describe(
+      'Where stored data is counted. A GET endpoint with a path such as $.orders to a list or number, or a page with one element per record',
+    ),
+  expect: z
+    .strictObject({
+      delta: z.int().min(0).max(100).default(1),
+      screen: z
+        .enum(['match', 'any'])
+        .default('match')
+        .describe('match: fail when data was saved but the customer sees an error. any: ignore the message'),
+      second: z
+        .enum(['stored', 'refused'])
+        .optional()
+        .describe('order-again only: what the app should do with a second, separate order'),
+    })
+    .prefault({}),
   repeat: z.int().min(1).max(20).default(3),
   screenshots: z.boolean().default(false).describe('Off by default because screenshots cannot be redacted'),
 });
 export type ScenarioInput = z.input<typeof scenarioSchema>;
 export type Scenario = z.infer<typeof scenarioSchema>;
+
+/** The address that is read to count stored data. */
+export const probeAddress = (probe: Scenario['probe']) => ('get' in probe ? probe.get : probe.page);
 
 export function parseScenario(input: unknown): Scenario {
   const result = scenarioSchema.safeParse(input);

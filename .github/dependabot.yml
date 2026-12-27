@@ -1,0 +1,13 @@
+# Opens pull requests only. Nothing is merged or released without the owner.
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: weekly }
+    groups: { actions: { patterns: ['*'] } }
+  - package-ecosystem: npm
+    directory: /
+    schedule: { interval: weekly }
+    # Playwright must have the same version in the package and in the plugin, so it is updated by hand.
+    ignore: [{ dependency-name: playwright-core }]
+    groups: { development: { patterns: ['*'] } }

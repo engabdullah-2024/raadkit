@@ -31,6 +31,8 @@ npx raadkit@latest update
 
 This runs `claude plugin marketplace update raadkit-marketplace` and `claude plugin update raadkit@raadkit-marketplace`.
 
+It then checks the installed version. If you installed from a folder or a zip file, the update cannot work, and RaadKit tells you to uninstall and set up again.
+
 Automatic updates are off by default for most marketplaces.
 
 ## Remove

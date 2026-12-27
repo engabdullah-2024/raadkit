@@ -14,7 +14,7 @@ const run = (over: Partial<Evidence> = {}): Evidence =>
     fingerprint: 'f',
     scenario: 'lost-response',
     category: 'runtime',
-    toolVersion: '0.1.1',
+    toolVersion: '0.2.0',
     ...over,
   }) as Evidence;
 const req = (over = {}) => ({
@@ -55,15 +55,17 @@ describe('verdict rules', () => {
     const none = { commit: null, tree: null };
     expect(judge(req(), [run({ code: none })], none).confidence).toBe('medium');
   });
-  it('does not trust a PASS from 0.1.0, but still accepts its FAIL', () => {
-    const old = { toolVersion: '0.1.0' };
-    rejects(req(), [run(old)], /0\.1\.0, which could miss/);
+  it.each(['0.1.0', '0.1.1'])('does not trust a PASS from %s, but still accepts its FAIL', (toolVersion) => {
+    const old = { toolVersion };
+    rejects(req(), [run(old)], /0\.1\.\d, which had weaker rules/);
     const fail = run({ ...old, id: 'a', status: 'FAIL' });
-    rejects(hyp(), [fail, run({ ...old, id: 'b', scenario: 'lost-request' })], /could miss/);
+    rejects(hyp(), [fail, run({ ...old, id: 'b', scenario: 'lost-request' })], /weaker rules/);
     expect(judge(req({ status: 'FAIL' }), [fail], now).status).toBe('FAIL');
   });
   it('says so when git could not be read, instead of blaming the code', () =>
     rejects(req(), [run({ code: { commit: null, tree: null } })], /could not read the code version/));
+  it('never makes a verdict more certain than its evidence', () =>
+    expect(judge(req(), [run(), run({ id: 'r2', confidence: 'low' })], now).confidence).toBe('low'));
   it('keeps evidence valid when tested code is committed unchanged', () =>
     expect(judge(req(), [run({ code: { commit: 'c0', tree: 't1' } })], now).status).toBe('PASS'));
   it('never lets a build prove runtime behaviour', () => {
