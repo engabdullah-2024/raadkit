@@ -44,8 +44,8 @@ export interface Judged {
 }
 
 const reject = (message: string, fix: string) => new RaadError('EVIDENCE_REQUIRED', message, fix);
-/** Version 0.1.0 could pass an app that duplicates data. See the changelog. */
-export const missedLateWrites = (toolVersion: string) => toolVersion === '0.1.0';
+/** 0.1.0 could miss duplicates, and 0.1.x passed apps that saved data but showed an error. See the changelog. */
+export const passedTooEasily = (toolVersion: string) => toolVersion.startsWith('0.1.');
 const sameCode = (a: CodeState, b: CodeState) => a.tree === b.tree;
 
 /** The rules that stop a claim from being stronger than its evidence. */
@@ -57,11 +57,11 @@ export function judge(input: Claim, evidence: Evidence[], current: CodeState): J
       'Cite IDs returned by raadkit_run or raadkit_script.',
     );
   const outdated = evidence.find(
-    (e) => e.kind === 'scenario' && e.status === 'PASS' && missedLateWrites(e.toolVersion),
+    (e) => e.kind === 'scenario' && e.status === 'PASS' && passedTooEasily(e.toolVersion),
   );
   if (outdated && (status === 'PASS' || status === 'supported'))
     throw reject(
-      `${outdated.id} passed with RaadKit 0.1.0, which could miss some duplicates.`,
+      `${outdated.id} passed with RaadKit ${outdated.toolVersion}, which had weaker rules for a PASS.`,
       'Run the scenario again with this version.',
     );
   const isHypothesisStatus = ['supported', 'eliminated', 'unresolved'].includes(status);
@@ -124,7 +124,11 @@ function judgeRequirement(
   const allHigh = evidence.every((e) => e.confidence === 'high');
   return {
     status,
-    confidence: allHigh && !unknownCode ? 'high' : 'medium',
+    confidence: evidence.some((e) => e.confidence === 'low')
+      ? 'low'
+      : allHigh && !unknownCode
+        ? 'high'
+        : 'medium',
     basis: `${evidence.length} tool-collected result${evidence.length > 1 ? 's' : ''} for the current code.`,
     limitations: [
       'RaadKit checks that the evidence matches this kind of claim. A person should check that the wording fits what was tested.',

@@ -27,6 +27,7 @@ Change only the scenario, or only the code. Keep every other field the same.
 | `lost-response` and `lost-request` | Whether the server had already saved the data |
 | `lost-response` and `reload-and-retry` | Whether protection is lost on reload |
 | `lost-response` and `double-submit` | Late retry or two requests at once |
+| `error-after-save` and `server-error` | Whether a 5xx is safe to retry |
 | The same scenario before and after a fix | Whether that code matters |
 
 Read the request history in the result. `key-not-seen` means RaadKit recognised no idempotency key in the headers or the body. The key may have another name, so check the code before you call it missing. Two different `key=` values mean the retry looked like a new action to the server. `before-submit` marks requests that were never disturbed.
@@ -49,7 +50,7 @@ If a record is rejected, collect the missing evidence. Do not reword the claim t
 
 ## 6. Fix and verify
 
-Propose the smallest fix and explain it. Apply it only if the user asked for a fix or agrees. Restart the app, because RaadKit cannot tell whether old code is still running. Then run **all four scenarios**: a fix for one often leaves another open. See [common fixes and how they fail](references/fixes.md).
+Propose the smallest fix and explain it. Apply it only if the user asked for a fix or agrees. Restart the app, because RaadKit cannot tell whether old code is still running. Then run `lost-response`, `lost-request`, `double-submit`, `reload-and-retry` and `order-again` in one call: a fix for one often leaves another open, and a fix that is too strict refuses real second orders. See [common fixes and how they fail](references/fixes.md).
 
 ## Report
 

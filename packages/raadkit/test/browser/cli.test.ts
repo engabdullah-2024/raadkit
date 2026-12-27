@@ -19,14 +19,14 @@ const cli = (args: string[], cwd = tempRepo(), env = {}) =>
   );
 
 /** A stand-in for the claude command that records how it was called. */
-function fakeClaude(installed: boolean) {
+function fakeClaude(installed: boolean, afterUpdate = '0.1.0') {
   const dir = tempDir();
   const log = join(dir, 'calls.log');
   const js = join(dir, 'fake.mjs');
   writeFileSync(
     js,
-    `import{appendFileSync}from'node:fs';const a=process.argv.slice(2);appendFileSync(${JSON.stringify(log)},a.join(' ')+'\\n');
-if(a[0]==='--version')console.log('2.1.357 (Claude Code)');if(a.join(' ')==='plugin list --json')console.log(JSON.stringify(${installed}?[{id:'raadkit@raadkit-marketplace',version:'0.1.0',enabled:true}]:[]));`,
+    `import{appendFileSync,existsSync,readFileSync}from'node:fs';const a=process.argv.slice(2);appendFileSync(${JSON.stringify(log)},a.join(' ')+'\\n');
+if(a[0]==='--version')console.log('2.1.357 (Claude Code)');if(a.join(' ')==='plugin list --json')console.log(JSON.stringify(${installed}?[{id:'raadkit@raadkit-marketplace',version:existsSync(${JSON.stringify(log)})&&readFileSync(${JSON.stringify(log)},'utf8').includes('plugin update')?${JSON.stringify(afterUpdate)}:'0.1.0',enabled:true}]:[]));`,
   );
   // cmd.exe reads batch files in an old code page, so the path must not be written into the file.
   if (process.platform === 'win32')
@@ -47,7 +47,7 @@ if(a[0]==='--version')console.log('2.1.357 (Claude Code)');if(a.join(' ')==='plu
 
 describe('cli', () => {
   it('prints version and help', async () => {
-    expect((await cli(['--version'])).out.trim()).toBe('0.1.1');
+    expect((await cli(['--version'])).out.trim()).toBe('0.2.0');
     expect((await cli(['--help'])).out).toMatch(/setup[\s\S]*uninstall[\s\S]*doctor[\s\S]*run[\s\S]*demo/);
   });
   it('uses exit codes 0, 1 and 2', async () => {
@@ -82,6 +82,31 @@ describe('cli', () => {
     const c = fakeClaude(true);
     expect((await cli(['setup', '--yes'], undefined, c.env)).out).toMatch(/already installed/i);
     expect(c.calls()).not.toMatch(/plugin install/);
+  });
+  it('update tells the truth about the version it ends on (0.1.1 said "Done")', async () => {
+    const stuck = await cli(['update', '--yes'], undefined, fakeClaude(true).env);
+    expect(stuck.code).toBe(2);
+    expect(stuck.out).toMatch(/still version 0\.1\.0[\s\S]*uninstall/);
+    const worked = await cli(['update', '--yes'], undefined, fakeClaude(true, '0.2.0').env);
+    expect(worked).toMatchObject({ code: 0, out: expect.stringContaining('Updated from 0.1.0 to 0.2.0') });
+  });
+  it('runs several scenarios with one shared control run', async () => {
+    const dir = tempRepo();
+    const app = await startOrderApp({ variant: 'persisted-key' });
+    const file = join(dir, 's.json');
+    writeFileSync(file, JSON.stringify(orderScenario(app.url, { repeat: 1 })));
+    const r = await cli(
+      ['run', file, '--confirm-test-data', '--scenario', 'lost-response, double-submit', '--json'],
+      dir,
+    );
+    expect(r.code, r.out).toBe(0);
+    // One control, two trials, and two orders that prove the count can rise.
+    expect(app.orders()).toHaveLength(5);
+    expect(JSON.parse(r.out)).toMatchObject([
+      { scenario: 'lost-response', confirmedBy: 'setting', secondOrder: { delta: 2 } },
+      { scenario: 'double-submit', confirmedBy: 'setting' },
+    ]);
+    await app.close();
   });
   it('uninstall leaves project evidence alone', async () => {
     const c = fakeClaude(true);

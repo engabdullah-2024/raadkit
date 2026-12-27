@@ -24,8 +24,18 @@ beforeAll(async () => {
   SERVER = await pluginCopy(true);
 });
 
-async function connect(mode: 'legacy' | { pin: string }, cwd = tempRepo(), server = SERVER) {
-  const client = new Client({ name: 'test', version: '1' }, { versionNegotiation: { mode } });
+type Answer = { action: 'accept' | 'decline' | 'cancel'; content?: Record<string, boolean> };
+async function connect(
+  mode: 'legacy' | { pin: string },
+  cwd = tempRepo(),
+  server = SERVER,
+  person?: () => Answer,
+) {
+  const client = new Client(
+    { name: 'test', version: '1' },
+    { versionNegotiation: { mode }, capabilities: person ? { elicitation: {} } : {} },
+  );
+  if (person) client.setRequestHandler('elicitation/create', person);
   const env = { ...(process.env as Record<string, string>), CLAUDE_PROJECT_DIR: cwd };
   await client.connect(new StdioClientTransport({ command: process.execPath, args: [server], cwd, env }));
   const call = async (name: string, args: Record<string, unknown>) => {
@@ -55,6 +65,42 @@ describe.each([
       destructiveHint: true,
     });
     await client.close();
+  });
+});
+
+describe.each([
+  ['2025-11-25', 'legacy' as const],
+  ['2026-07-28', { pin: '2026-07-28' }],
+])('who confirms test data, protocol %s', (_version, mode) => {
+  const attempt = async (answer: Answer, times = 1) => {
+    const app = await startOrderApp({ variant: 'persisted-key' });
+    let asked = 0;
+    const s = await connect(mode, undefined, SERVER, () => (asked++, answer));
+    let last = { error: true, text: '' };
+    for (let i = 0; i < times; i++)
+      last = await s.call('raadkit_run', {
+        scenario: orderScenario(app.url, { scenario: 'happy-path', repeat: 1 }),
+        testDataConfirmed: true, // The AI says yes, which must not be enough here.
+      });
+    await s.client.close();
+    await app.close();
+    return { ...last, asked, orders: app.orders().length };
+  };
+  it('runs after the person ticks the box, and asks once per app', async () => {
+    const r = await attempt({ action: 'accept', content: { testDataOnly: true } }, 2);
+    expect(r.error, r.text).toBe(false);
+    expect(r).toMatchObject({ asked: 1, orders: 4 });
+  });
+  it.each<Answer>([
+    { action: 'decline' },
+    { action: 'cancel' },
+    { action: 'accept', content: { testDataOnly: false } },
+  ])('stores nothing after %o', async (answer) => {
+    expect(await attempt(answer)).toMatchObject({
+      error: true,
+      orders: 0,
+      text: expect.stringContaining('NOT_CONFIRMED'),
+    });
   });
 });
 

@@ -62,7 +62,8 @@ const sections = [...names]
   .sort();
 const notices = `# Third-party notices\n\nRaadKit bundles the packages below. It also installs playwright-core (Apache-2.0), which carries its own notices.\n\n${sections.join('\n')}`;
 commit(join(plugin, 'THIRD_PARTY_NOTICES.md'), notices);
-commit(join(plugin, 'LICENSE'), readFileSync(join(root, 'LICENSE'), 'utf8').replaceAll('\r\n', '\n'));
+for (const file of ['LICENSE', 'SECURITY.md'])
+  commit(join(plugin, file), readFileSync(join(root, file), 'utf8').replaceAll('\r\n', '\n'));
 
 mkdirSync(join(pkgDir, 'dist'), { recursive: true });
 writeFileSync(join(pkgDir, 'dist/cli.mjs'), cli.outputFiles[0].text);

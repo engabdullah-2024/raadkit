@@ -5,8 +5,8 @@ import { Command, Option } from 'commander';
 import { startOrderApp, VARIANTS } from '../../../../fixtures/order-app/server.mjs';
 import demoScenario from '../../../../fixtures/order-app/scenario.json' with { type: 'json' };
 import { checkEnvironment, formatChecks } from '../engine/check.js';
-import { runScenario } from '../engine/run.js';
-import { SCENARIOS, type ScenarioName } from '../engine/schema.js';
+import { runScenarios, showScenario } from '../engine/run.js';
+import { SCENARIOS } from '../engine/schema.js';
 import { errorText, RaadError } from '../errors.js';
 import { Store } from '../evidence/store.js';
 import type { ScenarioEvidence, Status } from '../evidence/types.js';
@@ -32,10 +32,13 @@ interface ChangeOptions {
 }
 
 /** Shows the plan, asks, backs up settings, then runs each official command. */
-async function change(commands: string[][], options: ChangeOptions): Promise<void> {
+async function change(commands: string[][], options: ChangeOptions): Promise<boolean> {
   say('This will run:');
   for (const c of commands) say(`  claude ${c.join(' ')}`);
-  if (options.dryRun) return say('\nDry run. Nothing was changed.');
+  if (options.dryRun) {
+    say('\nDry run. Nothing was changed.');
+    return false;
+  }
   if (!options.yes) {
     if (!process.stdin.isTTY)
       throw new RaadError(
@@ -46,7 +49,10 @@ async function change(commands: string[][], options: ChangeOptions): Promise<voi
     const rl = createInterface({ input: process.stdin, output: process.stdout });
     const reply = await rl.question('\nContinue? [y/N] ');
     rl.close();
-    if (!/^y(es)?$/i.test(reply.trim())) return say('Nothing was changed.');
+    if (!/^y(es)?$/i.test(reply.trim())) {
+      say('Nothing was changed.');
+      return false;
+    }
   }
   const backup = backupSettings();
   if (backup) say(`Settings backup: ${backup}`);
@@ -61,8 +67,11 @@ async function change(commands: string[][], options: ChangeOptions): Promise<voi
           : 'Correct the problem and run the command again.',
       );
   }
-  say('Done. Start a new Claude Code session, or run /reload-plugins in an open one.');
+  return true;
 }
+const isOlder = (a: string, b: string) =>
+  a.localeCompare(b, 'en', { numeric: true, sensitivity: 'base' }) < 0;
+const RELOAD = 'Start a new Claude Code session, or run /reload-plugins in an open one.';
 
 const program = new Command('raadkit')
   .description('Trace the cause. Test the consequences.')
@@ -79,29 +88,41 @@ changing(program.command('setup').description('install the Claude Code plugin'))
     say(`Found Claude Code ${requireClaude()}`);
     const now = installed();
     if (now) return say(`RaadKit ${now.version} is already installed. Use "raadkit update" to update it.`);
-    await change(
+    const done = await change(
       [
         ['plugin', 'marketplace', 'add', o.source],
         ['plugin', 'install', PLUGIN],
       ],
       o,
     );
+    if (done) say(`Done. ${RELOAD}`);
   });
 
 changing(program.command('update').description('update the plugin')).action(async (o: ChangeOptions) => {
   requireClaude();
-  if (!installed())
+  const before = installed();
+  if (!before)
     throw new RaadError(
       'INVALID_INPUT',
       'RaadKit is not installed in Claude Code.',
       'Run: npx raadkit setup',
     );
-  await change(
+  const done = await change(
     [
       ['plugin', 'marketplace', 'update', MARKETPLACE],
       ['plugin', 'update', PLUGIN],
     ],
     o,
+  );
+  if (!done) return;
+  // The official commands also succeed when there was nothing newer to install, so look at the result.
+  const after = installed()?.version;
+  if (after !== before.version) return say(`Updated from ${before.version} to ${after}. ${RELOAD}`);
+  if (!after || !isOlder(after, VERSION)) return say(`The plugin is up to date (${after}).`);
+  throw new RaadError(
+    'COMMAND_FAILED',
+    `The plugin is still version ${after}, and this command is version ${VERSION}. It was probably installed from a folder on this computer, which cannot be updated.`,
+    'Run "npx raadkit@latest uninstall", then "npx raadkit@latest setup". Your evidence is kept.',
   );
 });
 
@@ -109,15 +130,15 @@ changing(program.command('uninstall').description('remove the plugin and keep pr
   async (o: ChangeOptions) => {
     requireClaude();
     if (!installed()) return say('RaadKit is not installed. Nothing to remove.');
-    await change(
+    const done = await change(
       [
         ['plugin', 'uninstall', PLUGIN],
         ['plugin', 'marketplace', 'remove', MARKETPLACE],
       ],
       o,
     );
-    if (!o.dryRun)
-      say('Evidence in .raadkit/ folders was kept. Delete those folders if you no longer need them.');
+    if (done) say(`Done. ${RELOAD}`);
+    if (done) say('Evidence in .raadkit/ folders was kept. Delete those folders if you no longer need them.');
   },
 );
 
@@ -126,7 +147,7 @@ program
   .description('check Node, browser, Claude Code and optionally a local app')
   .argument('[url]', 'loopback URL of your app')
   .action(async (url?: string) => {
-    const checks = await checkEnvironment(url);
+    const checks = await checkEnvironment(cwd, url);
     try {
       const version = requireClaude();
       checks.push({ name: 'Claude Code', ok: true, detail: version });
@@ -169,6 +190,12 @@ program
     }
   });
 
+interface RunCommand {
+  scenario?: string;
+  confirmTestData?: boolean;
+  json?: boolean;
+  show?: boolean;
+}
 program
   .command('run')
   .description('run a saved scenario. Exit code 0 pass, 1 fail, 2 not decided')
@@ -176,7 +203,8 @@ program
   .option('--scenario <names>', `comma-separated, or "all" (${SCENARIOS.join(', ')})`)
   .option('--confirm-test-data', 'confirm that the app uses test data and test credentials')
   .option('--json', 'print full records as JSON')
-  .action(async (file: string, o: { scenario?: string; confirmTestData?: boolean; json?: boolean }) => {
+  .option('--show', 'watch one slow trial in a visible browser. Nothing is saved, and it is not evidence')
+  .action(async (file: string, o: RunCommand) => {
     if (!o.confirmTestData)
       throw new RaadError(
         'NOT_CONFIRMED',
@@ -194,19 +222,30 @@ program
       o.scenario === 'all'
         ? [...SCENARIOS]
         : o.scenario
-          ? o.scenario.split(',')
-          : [input['scenario'] as ScenarioName];
-    const results: ScenarioEvidence[] = [];
-    for (const scenario of names) {
-      const { record, folder } = await runScenario({ ...input, scenario }, { projectDir: cwd });
-      results.push(record);
-      if (!o.json)
+          ? o.scenario.split(',').map((n) => n.trim())
+          : [String(input['scenario'])];
+    if (o.show) {
+      for (const name of names) {
+        const { trial, expected } = await showScenario(input, name, { projectDir: cwd });
         say(
-          `${record.status.padEnd(10)} ${record.scenario}: ${record.observed}${record.reason ? `\n           ${record.reason}` : ''}\n           ${join(folder, 'report.md')}`,
+          `${name}: ${trial.error ? `${trial.error.message} Fix: ${trial.error.fix}` : `${trial.delta} stored, ${expected} expected. The last screen showed ${trial.screens.at(-1) ?? 'nothing'}.`}`,
         );
+      }
+      return say('\nThis was a slow replay. It was not saved. Run it again without --show for evidence.');
     }
-    if (o.json) say(JSON.stringify(results, null, 2));
-    process.exitCode = exitFor(results.map((r) => r.status));
+    const results = await runScenarios(input, names, {
+      projectDir: cwd,
+      confirmedBy: 'setting',
+      onRecord: ({ record, folder }) => {
+        if (!o.json)
+          say(
+            `${record.status.padEnd(10)} ${record.scenario}: ${record.observed}${record.reason ? `\n           ${record.reason}` : ''}\n           ${join(folder, 'report.md')}`,
+          );
+      },
+    });
+    const all = results.map((r) => r.record);
+    if (o.json) say(JSON.stringify(all, null, 2));
+    process.exitCode = exitFor(all.map((r) => r.status));
   });
 
 program
@@ -214,24 +253,24 @@ program
   .description('reproduce the duplicate-order defect in a bundled local app')
   .addOption(new Option('--variant <name>', 'test one version only').choices(VARIANTS))
   .action(async (o: { variant?: string }) => {
-    const names = SCENARIOS.filter((s) => s !== 'happy-path');
+    const names = ['lost-response', 'lost-request', 'double-submit', 'reload-and-retry'];
     say('Stored orders after one checkout. The correct answer is always 1.\n');
     say(['version'.padEnd(17), ...names.map((n) => n.padEnd(18))].join(''));
     for (const variant of o.variant ? [o.variant] : VARIANTS) {
       const app = await startOrderApp({ variant });
-      const row: string[] = [];
       try {
-        for (const scenario of names) {
-          const { record } = await runScenario(
-            { ...demoScenario, scenario, target: `${app.url}/`, repeat: 1 },
-            { projectDir: cwd },
-          );
-          row.push(`${record.status} (${record.trials[0]?.delta ?? '?'})`.padEnd(18));
-        }
+        const results = await runScenarios({ ...demoScenario, target: `${app.url}/`, repeat: 1 }, names, {
+          projectDir: cwd,
+          confirmedBy: 'setting',
+          ownApp: true,
+        });
+        const row = results.map(({ record }) =>
+          `${record.status} (${record.trials[0]?.delta ?? '?'})`.padEnd(18),
+        );
+        say(variant.padEnd(17) + row.join(''));
       } finally {
         await app.close();
       }
-      say(variant.padEnd(17) + row.join(''));
     }
     say(`\nReports: ${join(cwd, '.raadkit')}`);
   });

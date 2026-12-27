@@ -28,4 +28,4 @@ Add `--max-cost-usd` to set a limit.
 
 It does not measure whether Claude finds more real defects with RaadKit than without it. That needs a set of runnable apps with known defects, with Claude allowed to start them. It is the most important open question, and should be answered before RaadKit is promoted.
 
-The engine itself is measured by `pnpm test`: 4 app versions × 5 scenarios × 3 trials, compared with a table written before the engine. That shows correct verdicts on the demo app. It is not a false-positive rate for real applications.
+The engine itself is measured by `pnpm test`: 4 app versions × 5 scenarios × 3 trials, compared with a table written before the engine, plus small apps built to fool each newer scenario. That shows correct verdicts on those apps. It is not a false-positive rate for real applications.

@@ -1,14 +1,23 @@
 import { join, relative } from 'node:path';
-import { McpServer } from '@modelcontextprotocol/server';
+import {
+  CLIENT_CAPABILITIES_META_KEY,
+  inputRequired,
+  inputResponse,
+  McpServer,
+  type ClientCapabilities,
+  type InputRequiredResult,
+  type ServerContext,
+} from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import { checkEnvironment, formatChecks } from '../engine/check.js';
-import { runScenario } from '../engine/run.js';
-import { SCENARIOS, scenarioSchema } from '../engine/schema.js';
+import { assertLoopback } from '../engine/guard.js';
+import { runScenarios } from '../engine/run.js';
+import { SCENARIOS, scenarioSchema, type ScenarioName } from '../engine/schema.js';
 import { errorText, RaadError } from '../errors.js';
 import { runScript } from '../evidence/command.js';
 import { recordClaim, writeReport } from '../evidence/record.js';
-import { COMMAND_CATEGORIES, type ScenarioEvidence } from '../evidence/types.js';
+import { COMMAND_CATEGORIES, type Confirmation, type ScenarioEvidence } from '../evidence/types.js';
 import { claimSchema } from '../evidence/verdict.js';
 import { VERSION } from '../version.js';
 
@@ -24,7 +33,8 @@ const answer = async (work: () => Promise<string>) => {
 };
 
 export function runSummary(r: ScenarioEvidence, report: string): string {
-  const example = r.trials.find((t) => t.delta !== r.spec.expect.delta) ?? r.trials[0];
+  const want = r.spec.expect.delta;
+  const example = r.trials.find((t) => t.delta !== want || t.screens.at(-1) === 'error') ?? r.trials[0];
   const writes = example?.writes
     .map(
       (w) =>
@@ -45,8 +55,70 @@ export function runSummary(r: ScenarioEvidence, report: string): string {
   ].join('\n');
 }
 
+/** Apps that a person confirmed while this server was running. Kept in memory, where the AI cannot write. */
+const confirmed = new Set<string>();
+
+/**
+ * Only the user knows whether an app uses test data, so the user is asked directly where the client allows it.
+ * An AI that says "confirmed" is not enough there.
+ */
+async function confirmTestData(
+  target: string,
+  claimed: boolean,
+  ctx: ServerContext,
+  canAsk: boolean,
+): Promise<Confirmation | InputRequiredResult> {
+  const { origin } = await assertLoopback(target);
+  if (process.env['RAADKIT_CONFIRM_TEST_DATA'] === origin) return 'setting';
+  if (confirmed.has(origin)) return 'person';
+  const refuse = (message: string, fix: string) => new RaadError('NOT_CONFIRMED', message, fix);
+  if (!canAsk) {
+    if (claimed) return 'agent';
+    throw refuse(
+      'The user has not confirmed that this app uses test data.',
+      'Ask the user whether the local app is connected to test data and test credentials only.',
+    );
+  }
+  const reply = inputResponse(ctx.mcpReq.inputResponses, 'testData');
+  if (reply.kind === 'elicit') {
+    if (reply.action === 'accept' && reply.content?.['testDataOnly'] === true) {
+      confirmed.add(origin);
+      return 'person';
+    }
+    throw refuse(
+      `The form about test data was not confirmed for ${origin}, so nothing was run.`,
+      `Do not call this again unless the user asks for it. If nobody can answer a form here, the user can set RAADKIT_CONFIRM_TEST_DATA=${origin} before starting Claude Code.`,
+    );
+  }
+  return inputRequired({
+    inputRequests: {
+      testData: inputRequired.elicit({
+        message: `RaadKit will submit forms at ${origin} and create records there. Continue only if this app uses test data and test credentials, including its database, payments and email.`,
+        requestedSchema: {
+          type: 'object',
+          properties: {
+            testDataOnly: {
+              type: 'boolean',
+              title: 'This app uses only test data and test credentials',
+              default: false,
+            },
+          },
+          required: ['testDataOnly'],
+        },
+      }),
+    },
+  });
+}
+
 function build(): McpServer {
   const server = new McpServer({ name: 'raadkit', version: VERSION });
+  // Newer clients send their abilities with every request, older ones once when they connect.
+  const canAsk = (ctx: ServerContext) => {
+    const sent = (ctx.mcpReq.envelope as Record<string, ClientCapabilities> | undefined)?.[
+      CLIENT_CAPABILITIES_META_KEY
+    ];
+    return !!(sent ?? server.server.getClientCapabilities())?.elicitation;
+  };
 
   server.registerTool(
     'raadkit_check',
@@ -57,19 +129,19 @@ function build(): McpServer {
       }),
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
-    ({ target }) => answer(async () => formatChecks(await checkEnvironment(target))),
+    ({ target }) => answer(async () => formatChecks(await checkEnvironment(projectDir, target))),
   );
 
   server.registerTool(
     'raadkit_run',
     {
       description:
-        'Drive a local web app through a failure scenario in a real browser and compare stored records before and after. Creates test records in the app. Loopback only.',
+        'Drive a local web app through failure scenarios in a real browser, then compare what was stored with what the user was told. Creates test records in the app. Loopback only. The first run asks the user to confirm test data in a form when the client supports it. Several scenarios in one call share one browser and one control run, so that is faster than separate calls.',
       inputSchema: z.strictObject({
         scenario: scenarioSchema,
         scenarios: z
           .array(z.enum(SCENARIOS))
-          .max(5)
+          .max(SCENARIOS.length)
           .optional()
           .describe('Run several scenarios with the same steps, for example a contrast pair'),
         testDataConfirmed: z
@@ -83,21 +155,22 @@ function build(): McpServer {
         openWorldHint: false,
       },
     },
-    ({ scenario, scenarios, testDataConfirmed }) =>
-      answer(async () => {
-        if (!testDataConfirmed)
-          throw new RaadError(
-            'NOT_CONFIRMED',
-            'The user has not confirmed that this app uses test data.',
-            'Ask the user whether the local app is connected to test data and test credentials only.',
-          );
-        const parts: string[] = [];
-        for (const name of scenarios?.length ? scenarios : [scenario.scenario]) {
-          const { record, folder } = await runScenario({ ...scenario, scenario: name }, { projectDir });
-          parts.push(runSummary(record, short(join(folder, 'report.md'))));
-        }
-        return parts.join('\n\n');
-      }),
+    async ({ scenario, scenarios, testDataConfirmed }, ctx) => {
+      const asked = await confirmTestData(scenario.target, testDataConfirmed, ctx, canAsk(ctx)).catch(
+        (e: unknown) => ({
+          error: e,
+        }),
+      );
+      if (typeof asked === 'object' && 'inputRequests' in asked) return asked;
+      return answer(async () => {
+        if (typeof asked === 'object') throw (asked as { error: unknown }).error;
+        const names: ScenarioName[] = scenarios?.length ? scenarios : [scenario.scenario];
+        const results = await runScenarios(scenario, names, { projectDir, confirmedBy: asked });
+        return results
+          .map(({ record, folder }) => runSummary(record, short(join(folder, 'report.md'))))
+          .join('\n\n');
+      });
+    },
   );
 
   server.registerTool(

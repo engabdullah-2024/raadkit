@@ -24,7 +24,18 @@ interface Base {
 export interface WriteEvent {
   method: string;
   path: string;
-  outcome: 'delivered' | 'response-dropped' | 'request-dropped' | 'failed' | 'pending';
+  outcome:
+    | 'delivered'
+    | 'response-dropped'
+    | 'request-dropped'
+    | 'response-held'
+    | 'timed-out'
+    | 'error-before-save'
+    | 'error-after-save'
+    | 'offline'
+    | 'failed'
+    | 'pending';
+  /** What the real server answered. A simulated error is never shown here. */
   serverStatus: number | null;
   /** Short hash. Equal values mean the client sent the same key again. Null means none was recognised. */
   idempotencyKey: string | null;
@@ -33,6 +44,8 @@ export interface WriteEvent {
   operation?: string;
   /** Sent while the page loaded or the form was filled in, so it was never disturbed. */
   beforeSubmit?: true;
+  /** Milliseconds after the submit. */
+  sentMs?: number;
 }
 
 export interface Trial {
@@ -50,6 +63,9 @@ export interface Trial {
   error?: { code: string; message: string; fix: string };
 }
 
+/** person: answered a form. setting: a command line flag or an environment variable. agent: reported by the AI. */
+export type Confirmation = 'person' | 'setting' | 'agent';
+
 export interface ScenarioEvidence extends Base {
   kind: 'scenario';
   category: 'runtime';
@@ -63,6 +79,10 @@ export interface ScenarioEvidence extends Base {
   reason?: string;
   baseline: Trial | null;
   trials: Trial[];
+  /** Two separate orders without a fault, which prove that the count can show a duplicate. */
+  secondOrder?: Trial;
+  /** Who said that the app uses test data. */
+  confirmedBy?: Confirmation;
 }
 
 export const COMMAND_CATEGORIES = ['build', 'typecheck', 'test', 'lint'] as const;

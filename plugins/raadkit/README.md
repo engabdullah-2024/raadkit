@@ -1,6 +1,6 @@
 # RaadKit
 
-Finds out what your local web app really stores when a response is lost, a user retries, or a form is submitted twice.
+Finds out what your local web app really stores, and what it tells the user, when a response is lost, a user retries, or a form is submitted twice.
 
 - `/raadkit:simulate` runs failure scenarios in a real browser.
 - `/raadkit:why` finds the cause by comparing runs that differ in one thing.
