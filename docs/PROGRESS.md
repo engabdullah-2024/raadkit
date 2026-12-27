@@ -1,6 +1,6 @@
 # Progress
 
-**0.1.1 is published. 0.2.0 is built and tested on Linux, and waits for the owner's approval.** Last updated 2026-12-27.
+**0.1.1 is published. 0.2.0 is merged and goes to npm next.** Last updated 2026-12-27.
 
 ## Definition of Done
 
@@ -15,7 +15,7 @@
 | Correct version passes, ineffective fixes fail | PASS | `matrix.test.ts`, 20 combinations |
 | Installation from a clean environment | PARTIAL | Works from a local Git source. GitHub is untested until the repository exists. |
 | Existing configuration keeps its meaning | PASS | `pnpm test:install` |
-| Automated tests pass | PASS | 194 tests on Node 22 for 0.2.0, on Linux. Windows and macOS run in CI after the push. |
+| Automated tests pass | PASS | 194 tests for 0.2.0. Windows and Linux on Node 22, 24 and 26, macOS on Node 24. |
 | Documentation matches behavior | PASS | README output copied from a real run |
 | Release artifacts are validated | PASS | Packed npm file installed and run. Manifest passes strict and directory checks. |
 | Windows | PASS | All tests pass in CI on Node 22, 24 and 26. The owner also found and fixed a real duplicate-save defect with it. |

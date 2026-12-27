@@ -2,7 +2,7 @@
 
 This project uses [semantic versioning](https://semver.org/). Before 1.0, minor versions can contain breaking changes.
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-27)
 
 **The rule for PASS is stricter. Some apps that passed with 0.1.1 will fail now.** See the first point.
 
